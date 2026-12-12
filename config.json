@@ -1,0 +1,10 @@
+{
+  "catalogVersion": "2026.12.12.1653",
+  "catalogUrl": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/catalog.json",
+  "app": {
+    "version": "1.9.0",
+    "url": "",
+    "notes": ""
+  },
+  "notice": ""
+}
