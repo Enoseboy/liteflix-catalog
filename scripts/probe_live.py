@@ -27,6 +27,8 @@ UA = ("Mozilla/5.0 (Linux; Android 14; 23116PN5BC) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36")
 TIMEOUT = 10
 DROP_AFTER = 7        # 海外机连不上国内台很常见，给一周缓冲
+MAX_POOL = 120        # 候选池一次最多并进来这么多
+MAX_TOTAL = 150       # live.json 上限，太多会让 App 首屏变慢
 WORKERS = 10
 
 CTX = ssl.create_default_context()
@@ -106,14 +108,28 @@ def probe(ch):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--file", default="publish/live.json")
+    ap.add_argument("--pool", default=None, help="并入 discover_sources.py 产出的 candidates.json")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     if not os.path.exists(a.file):
         sys.exit("找不到 %s" % a.file)
 
     doc = json.load(open(a.file, encoding="utf-8"))
-    chans = doc.get("channels") or []
+    chans = list(doc.get("channels") or [])
     fail = doc.get("fail") or {}
+    if a.pool and os.path.exists(a.pool):
+        try:
+            pool_doc = json.load(open(a.pool, encoding="utf-8"))
+        except Exception:
+            pool_doc = {}
+        have = {c.get("url") for c in chans if c.get("url")}
+        add = 0
+        for c in (pool_doc.get("live") or [])[:MAX_POOL]:
+            if c.get("url") and c["url"] not in have:
+                chans.append({**c, "_new": True})
+                have.add(c["url"])
+                add += 1
+        print("  候选池并入 %d 个（测不过就不写进 live.json）" % add)
     print("待测 %d 个频道…" % len(chans))
 
     with ThreadPoolExecutor(WORKERS) as ex:
@@ -126,6 +142,9 @@ def main():
         if r["alive"]:
             keep.append({k: v for k, v in r.items() if k not in ("alive", "why")})
             fail.pop(name, None)
+            continue
+        if r.get("_new"):
+            print("  ✘ %-18s %-22s（候选，不收）" % (name, r["why"]))
             continue
         n = int(fail.get(name, 0)) + 1
         if r.get("url") and n < DROP_AFTER:
@@ -148,6 +167,10 @@ def main():
     if a.dry:
         print("(dry run，未写入)")
         return
+    if len(keep) > MAX_TOTAL:
+        keep = keep[:MAX_TOTAL]
+    for c in keep:
+        c.pop("_new", None)
     doc["channels"] = keep
     doc["dropped"] = dropped[-50:]      # 留档，想恢复时一个字都不用猜
     doc["fail"] = fail
