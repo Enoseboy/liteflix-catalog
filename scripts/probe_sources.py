@@ -222,6 +222,9 @@ def main():
                 print("  ✘ %-6s %-22s %s（连续 %d 天，搬进养源池）" % (r["name"], r["api"], r["why"], fail[sid]))
                 fail.pop(sid, None)
                 nurture.bury("cms", {"id": sid, "name": r["name"], "api": r["api"]}, r["why"])
+            elif r.get("new"):
+                print("  ✘ %-6s %-22s %s（候选，不收）" % (r["name"], r["api"], r["why"]))
+                fail.pop(sid, None)
             elif r.get("_revive"):
                 nurture.touch("cms", r, r["why"])
                 print("  ✘ %-6s %-22s %s（唤醒仍不通，留池子）" % (r["name"], r["api"], r["why"]))
