@@ -1,7 +1,7 @@
 {
-  "version": "2.1.1",
+  "version": "2.1.3",
   "size": 484958,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.1.1.apk",
-  "notes": "播放器进度条同时显示已缓存区间和播放位置\n画面上左右滑动可快进快退，轻点暂停\n缓冲卡住时画面中央转圈提示\n底部提示文案精简\n片源清单改为远程 sources.json，换站改清单即可",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.1.3.apk",
+  "notes": "播放画面上下滑动调音量，左右滑动调进度\n播放器自动滚到屏幕中间，不再跑到屏幕外\n网页线路标注为第三方播放，手势不适用",
   "updated": "2026-12-13"
 }
