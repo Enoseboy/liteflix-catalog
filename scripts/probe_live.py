@@ -15,6 +15,7 @@
 import argparse
 import json
 import os
+import re
 import ssl
 import sys
 import time
@@ -38,6 +39,12 @@ WORKERS = 10
 CTX = ssl.create_default_context()
 CTX.check_hostname = False
 CTX.verify_mode = ssl.CERT_NONE      # 不少地方台证书链不全，手机上也是这待遇
+
+
+def nkey(n):
+    """频道名归一化：去空格/横线，纪录=记录，用来防同台不同写法重复入库"""
+    n = re.sub(r"[\s\-_·|]", "", str(n or "")).lower()
+    return n.replace("纪录", "记录")
 
 
 def enc(url):
@@ -130,10 +137,10 @@ def main():
         except Exception:
             pool_doc = {}
         have = {c.get("url") for c in chans if c.get("url")}
-        names = {(c.get("name") or "").strip().lower() for c in chans if c.get("name")}
+        names = {nkey(c.get("name")) for c in chans if c.get("name")}
         add = 0
         for c in (pool_doc.get("live") or [])[:MAX_POOL]:
-            nm = (c.get("name") or "").strip().lower()
+            nm = nkey(c.get("name"))
             if c.get("url") and c["url"] not in have and nm not in names:
                 names.add(nm)
                 chans.append({**c, "_new": True})
@@ -207,6 +214,7 @@ def main():
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
     os.replace(tmp, a.file)
+    nurture.save(nurture.load())      # 保证 nurture.json 永远是合法 JSON（哪怕这一轮没动它）
     print("已写入 %s" % a.file)
 
 
