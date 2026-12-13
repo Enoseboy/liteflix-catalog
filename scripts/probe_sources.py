@@ -23,13 +23,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nurture
 from concurrent.futures import ThreadPoolExecutor
 
 UA = ("Mozilla/5.0 (Linux; Android 14; 23116PN5BC) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36")
 WORDS = ["流浪地球", "庆余年", "甄嬛传"]
 TIMEOUT = 15
-REMOVE_AFTER = 3          # 连续失败几天才移除
+REMOVE_AFTER = 3          # 连续失败几天才搬进养源池
+REVIVE = 20               # 每轮从养源池唤醒这么多个试试
 WORKERS = 8
 
 # 候选池：只放曾经人工核过、格式相同的站，脚本自动筛
@@ -160,6 +164,9 @@ def main():
     ap.add_argument("--pool", default=None, help="并入 discover_sources.py 产出的 candidates.json")
     ap.add_argument("--dry", action="store_true", help="不写回文件")
     a = ap.parse_args()
+    if a.dry:      # dry run 不写养源池，免得手测把仓库文件改了
+        import tempfile
+        os.environ["NURTURE_PATH"] = os.path.join(tempfile.gettempdir(), "liteflix-nurture-dry.json")
 
     if not os.path.exists(a.file):
         sys.exit("找不到 %s（在仓库根目录跑）" % a.file)
@@ -187,14 +194,23 @@ def main():
             if sid not in have and api.rstrip("/") not in have:
                 pool.append({"id": sid, "name": name, "api": api, "on": True, "new": True})
 
+    rev = nurture.pick("cms", REVIVE)
+    if rev:
+        for e in rev:
+            pool.append({**e, "on": True, "_revive": True})
+        print("  养源池唤醒 %d 个" % len(rev))
+
     print("待测 %d 个站…" % len(pool))
     with ThreadPoolExecutor(WORKERS) as ex:
         res = list(ex.map(check, pool))
 
-    dropped = doc.get("dropped") or []
-    keep, dead = [], []
+    keep, dead, got_back = [], [], 0
     for r in res:
         sid = r["id"]
+        if r["alive"] and r.get("_revive"):
+            nurture.revive("cms", r)
+            got_back += 1
+            print("  ↺ %-6s %-22s 复活，回列表" % (r["name"], r["api"]))
         if r["alive"]:
             item = {"id": sid, "name": r["name"], "api": r["api"], "on": r.get("on", True)}
             keep.append(item)
@@ -203,10 +219,12 @@ def main():
         else:
             fail[sid] = int(fail.get(sid, 0)) + 1
             if fail[sid] >= REMOVE_AFTER:
-                print("  ✘ %-6s %-22s %s（连续 %d 天，移除）" % (r["name"], r["api"], r["why"], fail[sid]))
+                print("  ✘ %-6s %-22s %s（连续 %d 天，搬进养源池）" % (r["name"], r["api"], r["why"], fail[sid]))
                 fail.pop(sid, None)
-                dropped.append({"id": sid, "name": r["name"], "api": r["api"],
-                                "why": r["why"], "at": time.strftime("%Y-%m-%d", time.gmtime())})
+                nurture.bury("cms", {"id": sid, "name": r["name"], "api": r["api"]}, r["why"])
+            elif r.get("_revive"):
+                nurture.touch("cms", r, r["why"])
+                print("  ✘ %-6s %-22s %s（唤醒仍不通，留池子）" % (r["name"], r["api"], r["why"]))
             else:
                 print("  ✘ %-6s %-22s %s（第 %d 天，先留着）" % (r["name"], r["api"], r["why"], fail[sid]))
                 keep.append({"id": sid, "name": r["name"], "api": r["api"], "on": r.get("on", True)})
@@ -218,9 +236,11 @@ def main():
     out = dict(doc)
     out["sites"] = keep
     out["fail"] = fail
-    out["dropped"] = dropped[-30:]
+
     out["checked"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
-    print("\n可用 %d / %d，不通 %d" % (len(keep) - len(dead), len(pool), len(dead)))
+    npool = nurture.load()
+    print("\n可用 %d / %d，不通 %d，复活 %d ｜养源池现有 点播 %d"
+          % (len(keep) - len(dead), len(pool), len(dead), got_back, len(npool["cms"])))
     if a.dry:
         print("(dry run，未写入)")
         return
