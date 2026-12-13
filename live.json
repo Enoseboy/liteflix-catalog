@@ -1,12 +1,85 @@
 {
- "version": "2026.12.13",
- "updated": "2026-12-13",
- "note": "只收 https + 带 CORS 的频道（iptv-org 国内表 100 个 https 里实测可用的）。改这里不用发版。",
+ "version": "2026.12.13-2",
  "channels": [
   {
    "name": "CCTV-1 综合",
    "group": "央视",
-   "url": "https://liveplay-srs.voc.com.cn/hls/tv/134_180adf.m3u8"
+   "page": "https://tv.cctv.com/live/cctv1/"
+  },
+  {
+   "name": "CCTV-2 财经",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv2/"
+  },
+  {
+   "name": "CCTV-3 综艺",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv3/"
+  },
+  {
+   "name": "CCTV-4 中文国际",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv4/"
+  },
+  {
+   "name": "CCTV-5 体育",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv5/"
+  },
+  {
+   "name": "CCTV-5+ 体育赛事",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv5plus/"
+  },
+  {
+   "name": "CCTV-6 电影",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv6/"
+  },
+  {
+   "name": "CCTV-13 新闻",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv13/"
+  },
+  {
+   "name": "湖南卫视",
+   "group": "卫视",
+   "page": "https://www.mgtv.com/live/"
+  },
+  {
+   "name": "浙江卫视",
+   "group": "卫视",
+   "page": "https://www.cztv.com/live"
+  },
+  {
+   "name": "江苏卫视",
+   "group": "卫视",
+   "page": "https://live.jstv.com/"
+  },
+  {
+   "name": "东方卫视",
+   "group": "卫视",
+   "page": "https://live.kankanews.com/"
+  },
+  {
+   "name": "深圳卫视",
+   "group": "卫视",
+   "page": "https://www.szmg.com.cn/"
+  },
+  {
+   "name": "凤凰中文",
+   "group": "卫视",
+   "page": "https://v.ifeng.com/live/"
+  },
+  {
+   "name": "凤凰资讯",
+   "group": "卫视",
+   "page": "https://v.ifeng.com/live/"
+  },
+  {
+   "name": "CGTN 官网",
+   "group": "海外",
+   "page": "https://www.cgtn.com/live"
   },
   {
    "name": "CCTV-4 欧洲",
