@@ -1,7 +1,7 @@
 {
-  "version": "2.6.3",
+  "version": "2.6.6",
   "size": 505498,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.6.3.apk",
-  "notes": "点播播放器横屏也全屏了：状态栏、导航栏一起隐藏，转回竖屏自动还回来\n播放条新增「比例」：自适应 / 铺满 / 拉伸 / 16:9 / 4:3，选过会记住\n播放条新增「字幕」：自动搜索中文字幕（OpenSubtitles）、也可粘贴字幕链接\n字幕支持 srt / vtt / ass，可调小/中/大字号、上/下位置、延后或提前 0.5 秒\n比例面板、字幕面板点画面任意处自动收回，不会顺手把播放暂停",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.6.6.apk",
+  "notes": "字幕改成自动配：打开直连片源后自己搜一条中文字幕，不用再点\n选哪条：先按 IMDb 号锁定片子（中文片名查得到就准），再跟片源发布名、IMDb 片名对词，最后才比下载量——同名的山寨片会被排到后面\n中文名查不到 IMDb 的不瞎猜，字幕面板里可以手动搜或粘贴链接\n横屏播放时点画面暂停，状态栏和导航栏会出来（看时间电量）；继续播放自动藏回去",
   "updated": "2026-12-14"
 }
