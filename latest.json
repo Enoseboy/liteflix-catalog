@@ -1,7 +1,7 @@
 {
-  "version": "2.0.8",
-  "size": 480862,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.0.8.apk",
-  "notes": "更新面板里的「下载并安装」按钮改回红色大按钮\nGitHub 直连不通时自动换加速通道\n反馈分享文案修正",
+  "version": "2.1.1",
+  "size": 484958,
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.1.1.apk",
+  "notes": "播放器进度条同时显示已缓存区间和播放位置\n画面上左右滑动可快进快退，轻点暂停\n缓冲卡住时画面中央转圈提示\n底部提示文案精简\n片源清单改为远程 sources.json，换站改清单即可",
   "updated": "2026-12-13"
 }
