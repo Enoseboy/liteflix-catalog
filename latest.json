@@ -1,7 +1,7 @@
 {
-  "version": "2.0.4",
+  "version": "2.0.5",
   "size": 480862,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.0.4.apk",
-  "notes": "应用内一键更新：查到新版直接下载并安装，不再跳浏览器；反馈分享文案修正",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.0.5.apk",
+  "notes": "应用内一键更新：查到新版直接下载安装，不再跳浏览器\nGitHub 直连打不通时自动换加速通道\n反馈分享文案修正",
   "updated": "2026-12-13"
 }
