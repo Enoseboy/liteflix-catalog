@@ -201,7 +201,6 @@ def main():
     for c in keep:
         c.pop("_revive", None)
     doc["channels"] = keep
-    doc["dropped"] = dropped[-50:]      # 留档，想恢复时一个字都不用猜
     doc["fail"] = fail
     doc["checked"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
     tmp = a.file + ".tmp"
