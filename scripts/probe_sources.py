@@ -177,6 +177,7 @@ def main():
     with ThreadPoolExecutor(WORKERS) as ex:
         res = list(ex.map(check, pool))
 
+    dropped = doc.get("dropped") or []
     keep, dead = [], []
     for r in res:
         sid = r["id"]
@@ -190,6 +191,8 @@ def main():
             if fail[sid] >= REMOVE_AFTER:
                 print("  ✘ %-6s %-22s %s（连续 %d 天，移除）" % (r["name"], r["api"], r["why"], fail[sid]))
                 fail.pop(sid, None)
+                dropped.append({"id": sid, "name": r["name"], "api": r["api"],
+                                "why": r["why"], "at": time.strftime("%Y-%m-%d", time.gmtime())})
             else:
                 print("  ✘ %-6s %-22s %s（第 %d 天，先留着）" % (r["name"], r["api"], r["why"], fail[sid]))
                 keep.append({"id": sid, "name": r["name"], "api": r["api"], "on": r.get("on", True)})
@@ -201,6 +204,7 @@ def main():
     out = dict(doc)
     out["sites"] = keep
     out["fail"] = fail
+    out["dropped"] = dropped[-30:]
     out["checked"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
     print("\n可用 %d / %d，不通 %d" % (len(keep) - len(dead), len(pool), len(dead)))
     if a.dry:
