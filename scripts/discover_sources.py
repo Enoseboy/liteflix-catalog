@@ -42,7 +42,7 @@ UPSTREAMS = [
 ]
 
 # 永久拉黑：试过就是不行 / 带赌博广告 / 有版权风险，别再浪费时间
-BLACK_HOSTS = set()
+BLACK_HOSTS = {"0472.org"}   # 拦截页 / 实测 404
 
 CH_NAME = re.compile(
     r"(CCTV|央视|卫视|凤凰|CGTN|中国|北京|上海|东方|湖南|浙江|江苏|广东|深圳|四川|山东|湖北|"
