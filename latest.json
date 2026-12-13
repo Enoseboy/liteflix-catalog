@@ -1,7 +1,7 @@
 {
-  "version": "2.4.4",
+  "version": "2.4.5",
   "size": 497306,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.4.4.apk",
-  "notes": "直播横屏真正满屏：修掉画面被裁和顶部白边\n点画面弹出换台面板，可按分类选台，当前台标「正在播」\n新增全屏键：锁横屏并隐藏状态栏和导航栏\n控件 3.6 秒自动隐藏，换台面板打开时不隐藏\n连不上自动换下一个台（最多 3 个）",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.4.5.apk",
+  "notes": "直播横屏自动隐藏状态栏和导航栏（手动转屏也生效）\n转回竖屏自动还原，系统栏不留痕迹\n全屏键仍可一键切横屏和竖屏",
   "updated": "2026-12-13"
 }
