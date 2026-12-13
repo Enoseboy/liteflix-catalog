@@ -1,7 +1,7 @@
 {
-  "version": "2.1.4",
-  "size": 484958,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.1.4.apk",
-  "notes": "项目迁到 E 盘并清理干净，签名与构建链路恢复；功能与 2.1.3 相同。",
+  "version": "2.2.5",
+  "size": 489054,
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.2.5.apk",
+  "notes": "搜片名就能直接播：片库里没有的片，自动去 7 家片源里搜，点开就播\n新增片源：虎牙、金鹰，加上原有的非凡/百度/豪华/光速/360，共 7 家\n片源清单改 JSON 即生效，不用发版\n修：等待解析时的按钮、换片时旧播放器状态没清干净",
   "updated": "2026-12-13"
 }
