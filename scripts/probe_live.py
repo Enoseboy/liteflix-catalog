@@ -18,6 +18,9 @@ import os
 import ssl
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nurture
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,6 +31,7 @@ UA = ("Mozilla/5.0 (Linux; Android 14; 23116PN5BC) AppleWebKit/537.36 "
 TIMEOUT = 10
 DROP_AFTER = 7        # 海外机连不上国内台很常见，给一周缓冲
 MAX_POOL = 120        # 候选池一次最多并进来这么多
+REVIVE = 25           # 每轮从养源池里唤醒这么多个试试
 MAX_TOTAL = 150       # live.json 上限，太多会让 App 首屏变慢
 WORKERS = 10
 
@@ -111,6 +115,9 @@ def main():
     ap.add_argument("--pool", default=None, help="并入 discover_sources.py 产出的 candidates.json")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
+    if a.dry:      # dry run 不写养源池，免得手测把仓库文件改了
+        import tempfile
+        os.environ["NURTURE_PATH"] = os.path.join(tempfile.gettempdir(), "liteflix-nurture-dry.json")
     if not os.path.exists(a.file):
         sys.exit("找不到 %s" % a.file)
 
@@ -133,18 +140,35 @@ def main():
                 have.add(c["url"])
                 add += 1
         print("  候选池并入 %d 个（测不过就不写进 live.json）" % add)
+    # 养源池：挑最久没试过的几个顺手唤醒（通了就自动回 live.json）
+    rev = nurture.pick("live", REVIVE)
+    if rev:
+        have_url = {c.get("url") for c in chans if c.get("url")}
+        for e in rev:
+            if e.get("url") and e["url"] not in have_url:
+                chans.append({**e, "_revive": True})
+        print("  养源池唤醒 %d 个" % len([c for c in chans if c.get("_revive")]))
+
     print("待测 %d 个频道…" % len(chans))
 
     with ThreadPoolExecutor(WORKERS) as ex:
         res = list(ex.map(probe, chans))
 
-    dropped = doc.get("dropped") or []
-    keep, bad = [], 0
+    keep, bad, got_back = [], 0, 0
     for r in res:
         name = r.get("name", "?")
+        if r["alive"] and r.get("_revive"):
+            nurture.revive("live", r)
+            got_back += 1
+            print("  ↺ %-18s %-22s 复活，回列表" % (name, r["why"]))
         if r["alive"]:
             keep.append({k: v for k, v in r.items() if k not in ("alive", "why")})
             fail.pop(name, None)
+            continue
+        if r.get("_revive"):
+            if not r["alive"]:
+                nurture.touch("live", r, r["why"])
+                print("  ✘ %-18s %-22s（唤醒仍不通，留池子）" % (name, r["why"]))
             continue
         if r.get("_new"):
             print("  ✘ %-18s %-22s（候选，不收）" % (name, r["why"]))
@@ -159,13 +183,13 @@ def main():
             fail.pop(name, None)
             bad += 1
             rec = {k: v for k, v in r.items() if k not in ("alive", "why")}
-            rec["why"] = r["why"]
-            rec["at"] = time.strftime("%Y-%m-%d", time.gmtime())
-            dropped.append(rec)
-            print("  ✘ %-18s %-22s（连续 %d 天，摘掉并记进 dropped）" % (name, r["why"], n))
+            nurture.bury("live", rec, r["why"])
+            print("  ✘ %-18s %-22s（连续 %d 天，搬进养源池）" % (name, r["why"], n))
         else:
             keep.append({k: v for k, v in r.items() if k not in ("alive", "why")})
-    print("\n保留 %d 个（其中 %d 个这轮不通但不删）" % (len(keep), bad))
+    pool = nurture.load()
+    print("\n保留 %d 个（%d 个这轮不通但不删，%d 个复活）｜养源池现有 直播 %d / 点播 %d"
+          % (len(keep), bad, got_back, len(pool["live"]), len(pool["cms"])))
 
     if a.dry:
         print("(dry run，未写入)")
@@ -174,6 +198,8 @@ def main():
         keep = keep[:MAX_TOTAL]
     for c in keep:
         c.pop("_new", None)
+    for c in keep:
+        c.pop("_revive", None)
     doc["channels"] = keep
     doc["dropped"] = dropped[-50:]      # 留档，想恢复时一个字都不用猜
     doc["fail"] = fail
