@@ -1,0 +1,38 @@
+{
+  "version": "2026.12.13",
+  "help": [
+    "App 启动时读一次本文件，6 小时内不再重复拉取；改这里不用重新发版。",
+    "id：英文短名，只用字母数字和 . _ -；改名会清掉这几家的匹配缓存。",
+    "name：显示在「直连片源」里的名字。",
+    "api：苹果CMS V10 接口根地址，必须 https，不要带 /api.php/provide/vod。",
+    "on：填 false 可临时停用某家，不用删整行。",
+    "加新站前先自测：{api}/api.php/provide/vod/?ac=detail&wd=片名 能返回 JSON 且里面有 m3u8。",
+    "2026.12.13 实测：量子/索尼/红牛/暴风/如意/极速 域名解析不了，黑木耳/无尽/卧龙 过不了 Cloudflare 人机验证，最大资源 zuidapi 忽略 wd 搜索参数，所以都没收录。"
+  ],
+  "sites": [
+    {
+      "id": "ffzy",
+      "name": "非凡",
+      "api": "https://api.ffzyapi.com",
+      "on": true
+    },
+    {
+      "id": "bdzy",
+      "name": "百度",
+      "api": "https://api.apibdzy.com",
+      "on": true
+    },
+    {
+      "id": "hhzy",
+      "name": "豪华",
+      "api": "https://hhzyapi.com",
+      "on": true
+    },
+    {
+      "id": "guangsu",
+      "name": "光速",
+      "api": "https://api.guangsuapi.com",
+      "on": true
+    }
+  ]
+}
