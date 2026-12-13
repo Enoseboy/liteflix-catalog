@@ -1,7 +1,7 @@
 {
-  "version": "2.1.3",
+  "version": "2.1.4",
   "size": 484958,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.1.3.apk",
-  "notes": "播放画面上下滑动调音量，左右滑动调进度\n播放器自动滚到屏幕中间，不再跑到屏幕外\n网页线路标注为第三方播放，手势不适用",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.1.4.apk",
+  "notes": "项目迁到 E 盘并清理冗余文件，功能不变",
   "updated": "2026-12-13"
 }
