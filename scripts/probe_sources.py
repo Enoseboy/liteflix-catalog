@@ -251,6 +251,7 @@ def main():
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     os.replace(tmp, a.file)
+    nurture.save(nurture.load())
     print("已写入 %s" % a.file)
 
 
