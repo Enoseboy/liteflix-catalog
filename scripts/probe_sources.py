@@ -156,7 +156,8 @@ def check(site):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--file", default="publish/sources.json")
-    ap.add_argument("--candidates", action="store_true", help="并入候选池一起测")
+    ap.add_argument("--candidates", action="store_true", help="并入内置候选池一起测")
+    ap.add_argument("--pool", default=None, help="并入 discover_sources.py 产出的 candidates.json")
     ap.add_argument("--dry", action="store_true", help="不写回文件")
     a = ap.parse_args()
 
@@ -168,6 +169,19 @@ def main():
 
     pool = list(sites)
     have = {s.get("id") for s in pool} | {s["api"].rstrip("/") for s in pool}
+    if a.pool and os.path.exists(a.pool):
+        try:
+            pool_doc = json.load(open(a.pool, encoding="utf-8"))
+        except Exception:
+            pool_doc = {}
+        for c in pool_doc.get("cms") or []:
+            api = c.get("api") or ""
+            if not api or api.rstrip("/") in have:
+                continue
+            have.add(api.rstrip("/"))
+            pool.append({"id": c.get("id") or "p" + str(len(pool)), "name": c.get("name") or "新站",
+                         "api": api, "on": True, "new": True})
+        print("  候选池并入 %d 个" % (len(pool) - len(sites)))
     if a.candidates:
         for sid, name, api in CANDIDATES:
             if sid not in have and api.rstrip("/") not in have:
