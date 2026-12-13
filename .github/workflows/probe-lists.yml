@@ -1,0 +1,49 @@
+name: probe-lists
+
+# 每天北京时间 03:00：找源 → 初筛 → 严格测活 → 死的不删、搬进养源池、下轮再试 → 有变化就提交
+on:
+  schedule:
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: probe-lists
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 1. 找源：从公开聚合配置里捞新采集站 / 新直播台，做一遍便宜初筛
+      - name: 找源 + 初筛
+        run: python scripts/discover_sources.py --out candidates.json
+
+      # 2. 严格测活：点播接口 + 直播清单/分片；顺手唤醒养源池里最久没试的几个
+      - name: 点播源测活
+        run: python scripts/probe_sources.py --file sources.json --pool candidates.json
+
+      - name: 直播源测活
+        run: python scripts/probe_live.py --file live.json --pool candidates.json
+
+      # 3. 提交（没变化就什么都不做）
+      - name: 有变化就提交
+        run: |
+          git config user.name  "liteflix-bot"
+          git config user.email "liteflix-bot@users.noreply.github.com"
+          touch nurture.json
+          git add sources.json live.json candidates.json nurture.json
+          if git diff --staged --quiet; then
+            echo "没有变化"
+          else
+            git commit -m "chore: discover + probe [skip ci]"
+            git push
+          fi
