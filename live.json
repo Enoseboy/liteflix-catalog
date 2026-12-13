@@ -365,6 +365,56 @@
    "name": "面包台",
    "group": "海外",
    "url": "https://video.bread-tv.com:8091/hls-live24/online/index.m3u8"
+  },
+  {
+   "name": "CGTN英语",
+   "group": "央视IPV4",
+   "url": "https://english-livebkali.cgtn.com/live/encgtn_0.m3u8"
+  },
+  {
+   "name": "CGTN纪录",
+   "group": "央视IPV4",
+   "url": "https://english-livebkali.cgtn.com/live/doccgtn_0.m3u8"
+  },
+  {
+   "name": "CGTN西语",
+   "group": "央视IPV4",
+   "url": "https://0472.org/hls/cgtnx.m3u8"
+  },
+  {
+   "name": "CGTN阿语",
+   "group": "央视IPV4",
+   "url": "https://0472.org/hls/cgtna.m3u8"
+  },
+  {
+   "name": "河北4K",
+   "group": "4K8K频道",
+   "url": "https://event.pull.hebtv.com:443/live/live101.m3u8"
+  },
+  {
+   "name": "CCTV+ 1",
+   "group": "News",
+   "url": "https://cd-live-stream.news.cctvplus.com/live/smil:CHANNEL1.smil/playlist.m3u8"
+  },
+  {
+   "name": "CCTV+ 2",
+   "group": "News",
+   "url": "https://cd-live-stream.news.cctvplus.com/live/smil:CHANNEL2.smil/playlist.m3u8"
+  },
+  {
+   "name": "浙江少儿",
+   "group": "浙江频道",
+   "url": "https://ali-m-l.cztv.com/channels/lantian/channel008/1080p.m3u8"
+  },
+  {
+   "name": "CGTN记录",
+   "group": "央视频道",
+   "url": "https://0472.org/hls/cgtnd.m3u8"
   }
- ]
+ ],
+ "fail": {
+  "CCTV-9 纪录": 1,
+  "安顺新闻综合": 1
+ },
+ "checked": "2026-12-13 16:41 UTC"
 }

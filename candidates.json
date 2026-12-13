@@ -1,0 +1,87 @@
+{
+ "generated": "2026-12-13 16:39 UTC",
+ "cms": [
+  {
+   "id": "suoniapi-com",
+   "name": "新站 suoniapi.com",
+   "api": "https://suoniapi.com"
+  },
+  {
+   "id": "lzizy1-com",
+   "name": "新站 lzizy1.com",
+   "api": "https://lzizy1.com"
+  },
+  {
+   "id": "app-bfzyapi-com",
+   "name": "新站 app.bfzyapi.com",
+   "api": "https://app.bfzyapi.com"
+  }
+ ],
+ "live": [
+  {
+   "name": "CGTN英语",
+   "group": "央视IPV4",
+   "url": "https://english-livebkali.cgtn.com/live/encgtn_0.m3u8"
+  },
+  {
+   "name": "CGTN纪录",
+   "group": "央视IPV4",
+   "url": "https://english-livebkali.cgtn.com/live/doccgtn_0.m3u8"
+  },
+  {
+   "name": "CGTN西语",
+   "group": "央视IPV4",
+   "url": "https://0472.org/hls/cgtnx.m3u8"
+  },
+  {
+   "name": "CGTN法语",
+   "group": "央视IPV4",
+   "url": "https://0472.org/hls/cgtnf.m3u8"
+  },
+  {
+   "name": "CGTN阿语",
+   "group": "央视IPV4",
+   "url": "https://0472.org/hls/cgtna.m3u8"
+  },
+  {
+   "name": "CGTN俄语",
+   "group": "央视IPV4",
+   "url": "https://0472.org/hls/cgtne.m3u8"
+  },
+  {
+   "name": "河北4K",
+   "group": "4K8K频道",
+   "url": "https://event.pull.hebtv.com:443/live/live101.m3u8"
+  },
+  {
+   "name": "CCTV+ 1",
+   "group": "News",
+   "url": "https://cd-live-stream.news.cctvplus.com/live/smil:CHANNEL1.smil/playlist.m3u8"
+  },
+  {
+   "name": "CCTV+ 2",
+   "group": "News",
+   "url": "https://cd-live-stream.news.cctvplus.com/live/smil:CHANNEL2.smil/playlist.m3u8"
+  },
+  {
+   "name": "CCTV-5+",
+   "group": "Sports",
+   "url": "https://php.jdshipin.com/TVOD/iptv.php?id=cctv5p"
+  },
+  {
+   "name": "浙江少儿",
+   "group": "浙江频道",
+   "url": "https://ali-m-l.cztv.com/channels/lantian/channel008/1080p.m3u8"
+  },
+  {
+   "name": "CGTN英语",
+   "group": "央视频道",
+   "url": "https://0472.org/hls/cgtn.m3u8"
+  },
+  {
+   "name": "CGTN记录",
+   "group": "央视频道",
+   "url": "https://0472.org/hls/cgtnd.m3u8"
+  }
+ ]
+}
