@@ -1,7 +1,7 @@
 {
-  "version": "2.4.3",
+  "version": "2.4.4",
   "size": 497306,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.4.3.apk",
-  "notes": "新增直播：底部「直播」里有 58 个频道，央视/卫视/地方台/海外分类\n点台直接看，连不上会自动跳下一个\n频道表远程可更新，不用发版",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.4.4.apk",
+  "notes": "直播横屏真正满屏：修掉画面被裁和顶部白边\n点画面弹出换台面板，可按分类选台，当前台标「正在播」\n新增全屏键：锁横屏并隐藏状态栏和导航栏\n控件 3.6 秒自动隐藏，换台面板打开时不隐藏\n连不上自动换下一个台（最多 3 个）",
   "updated": "2026-12-13"
 }
