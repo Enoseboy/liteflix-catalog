@@ -60,10 +60,17 @@ def enc(u):
     return urllib.parse.quote(str(u), safe=":/?&=%#[]@!$'()*+,;~")
 
 
-def get(url, timeout=TIMEOUT):
-    req = urllib.request.Request(enc(url), headers={"User-Agent": UA, "Accept": "*/*"})
-    with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
-        return r.status, r.read()
+def get(url, timeout=TIMEOUT, tries=2):
+    last = None
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(enc(url), headers={"User-Agent": UA, "Accept": "*/*"})
+            with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
+                return r.status, r.read()
+        except Exception as e:
+            last = e
+            time.sleep(1.5 * (i + 1))
+    raise last
 
 
 def host_of(url):
@@ -79,6 +86,13 @@ def norm_api(u):
     if not p.hostname:
         return None
     return "https://" + p.hostname + (":%d" % p.port if p.port else "")
+
+
+def clean_name(n):
+    """iptv-org 的频道名常带 [Not 24/7]、(600p) 这类注解，去掉"""
+    n = re.sub(r"\[[^\]]*\]", "", n)
+    n = re.sub(r"\((?:\d+p|\d{3,4}x\d{3,4}|Not 24/7|Geo-blocked|HD|SD)\)", "", n, flags=re.I)
+    return re.sub(r"\s{2,}", " ", n).strip(" -_·")
 
 
 def harvest(text, name):
@@ -98,8 +112,9 @@ def harvest(text, name):
             mg = re.search(r'group-title="([^"]*)"', s)
             cur_group = mg.group(1).strip() if mg else "其他"
         elif s.lower().startswith(("https://", "http://")) and cur_name:
-            if s.lower().startswith("https://") and CH_NAME.search(cur_name):
-                live.append({"name": cur_name[:24], "group": cur_group or "其他", "url": s})
+            nm = clean_name(cur_name)
+            if s.lower().startswith("https://") and nm and CH_NAME.search(nm):
+                live.append({"name": nm[:24], "group": cur_group or "其他", "url": s})
             cur_name = None
     return name, cms, live
 
