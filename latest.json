@@ -1,7 +1,7 @@
 {
-  "version": "2.3.6",
-  "size": 493150,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.3.6.apk",
-  "notes": "自动跳过片源里的贴片广告（片源里夹的 20 秒左右，播到就跳过去，有提示）\n设置里可关：播放与网络设置 → 自动跳过广告",
+  "version": "2.4.3",
+  "size": 497306,
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.4.3.apk",
+  "notes": "新增直播：底部「直播」里有 58 个频道，央视/卫视/地方台/海外分类\n点台直接看，连不上会自动跳下一个\n频道表远程可更新，不用发版",
   "updated": "2026-12-13"
 }
