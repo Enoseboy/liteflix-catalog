@@ -1,7 +1,7 @@
 {
-  "version": "2.2.6",
+  "version": "2.3.4",
   "size": 489054,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.2.6.apk",
-  "notes": "播放器手势分区：左半屏上下滑调亮度，右半屏上下滑调音量\n亮度只在本 App 内生效，退出播放自动还原，不影响系统设置",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.3.4.apk",
+  "notes": "卡顿自动换源：缓冲多了自动换到画质不更低的另一家，并提示“已自动换到 XX”\n换源会接着原来的进度播，不会从头开始\n其他家画质更低时不自动降级，只提醒\n播放器手势分区：左半屏上下滑调亮度，右半屏上下滑调音量",
   "updated": "2026-12-13"
 }
