@@ -1,7 +1,7 @@
 {
-  "version": "2.4.5",
+  "version": "2.5.0",
   "size": 497306,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.4.5.apk",
-  "notes": "直播横屏自动隐藏状态栏和导航栏（手动转屏也生效）\n转回竖屏自动还原，系统栏不留痕迹\n全屏键仍可一键切横屏和竖屏",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.5.0.apk",
+  "notes": "直播新增 16 个核心频道：央视 1/2/3/4/5/5+/6/13、湖南/浙江/江苏/东方/深圳/凤凰中文/凤凰资讯/CGTN\n这些台没有长期有效的公开直链，点击用系统浏览器打开官网直播页，1080P 不会失效\n频道表 73 个，官网频道标「官网」；自动换台会跳过它们\n播放器新增「官网」按钮：直链卡住时可以一键去官网看",
   "updated": "2026-12-13"
 }
