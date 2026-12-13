@@ -123,9 +123,12 @@ def main():
         except Exception:
             pool_doc = {}
         have = {c.get("url") for c in chans if c.get("url")}
+        names = {(c.get("name") or "").strip().lower() for c in chans if c.get("name")}
         add = 0
         for c in (pool_doc.get("live") or [])[:MAX_POOL]:
-            if c.get("url") and c["url"] not in have:
+            nm = (c.get("name") or "").strip().lower()
+            if c.get("url") and c["url"] not in have and nm not in names:
+                names.add(nm)
                 chans.append({**c, "_new": True})
                 have.add(c["url"])
                 add += 1
