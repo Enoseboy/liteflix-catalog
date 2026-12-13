@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""直播源每日测活，更新 live.json。
+
+判据（比点播严一格，因为直播没有"换一集"的余地）：
+  1. 清单 200 + 含 #EXTM3U
+  2. 如果是 master，取第一个清晰度再拉一次
+  3. 取第一个分片真拉一次（Range 只取头部）→ 200/206
+  4. 只有清单/分片**连续** DROP_AFTER 天不通才删；官网频道（只有 page、没有 url）永远保留
+
+用法：
+  python tools/probe_live.py                       # 测 publish/live.json
+  python tools/probe_live.py --file live.json --dry
+"""
+import argparse
+import json
+import os
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+UA = ("Mozilla/5.0 (Linux; Android 14; 23116PN5BC) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36")
+TIMEOUT = 10
+DROP_AFTER = 7        # 海外机连不上国内台很常见，给一周缓冲
+WORKERS = 10
+
+CTX = ssl.create_default_context()
+CTX.check_hostname = False
+CTX.verify_mode = ssl.CERT_NONE      # 不少地方台证书链不全，手机上也是这待遇
+
+
+def enc(url):
+    return urllib.parse.quote(str(url), safe=":/?&=%#[]@!$'()*+,;~")
+
+
+def fetch(url, timeout=TIMEOUT, ranged=False):
+    h = {"User-Agent": UA, "Accept": "*/*"}
+    if ranged:
+        h["Range"] = "bytes=0-2047"
+    req = urllib.request.Request(enc(url), headers=h)
+    with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
+        return r.status, r.geturl(), r.read(8192)
+
+
+def first_uri(playlist, base):
+    """master 里第一个清晰度，或媒体清单里第一个分片"""
+    for line in playlist.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        return urllib.parse.urljoin(base, s)
+    return None
+
+
+def probe(ch):
+    url = ch.get("url")
+    if not url:
+        return {**ch, "alive": True, "why": "官网"}
+    if not url.lower().startswith("https://"):
+        return {**ch, "alive": False, "why": "非 https"}
+    t0 = time.time()
+    try:
+        code, final, body = fetch(url)
+    except urllib.error.HTTPError as e:
+        return {**ch, "alive": False, "why": "清单 HTTP %s" % e.code}
+    except Exception as e:
+        return {**ch, "alive": False, "why": "清单 %s" % type(e).__name__}
+    txt = body.decode("utf-8", "ignore")
+    if code != 200 or "#EXTM3U" not in txt:
+        return {**ch, "alive": False, "why": "不是 m3u8（%s）" % code}
+
+    # master → 跟一层
+    if "#EXT-X-STREAM-INF" in txt:
+        nxt = first_uri(txt, final)
+        if not nxt:
+            return {**ch, "alive": False, "why": "master 里没有子清单"}
+        try:
+            code2, final2, body2 = fetch(nxt)
+            if code2 != 200:
+                return {**ch, "alive": False, "why": "子清单 HTTP %s" % code2}
+            final, txt = final2, body2.decode("utf-8", "ignore")
+        except Exception as e:
+            return {**ch, "alive": False, "why": "子清单 %s" % type(e).__name__}
+
+    # 分片
+    seg = first_uri(txt, final)
+    if not seg:
+        return {**ch, "alive": True, "why": "清单 OK（无分片，可能是空台）"}
+    try:
+        sc, _u, _b = fetch(seg, ranged=True)
+    except urllib.error.HTTPError as e:
+        return {**ch, "alive": False, "why": "分片 HTTP %s" % e.code}
+    except Exception as e:
+        return {**ch, "alive": False, "why": "分片 %s" % type(e).__name__}
+    ms = int((time.time() - t0) * 1000)
+    if sc in (200, 206):
+        return {**ch, "alive": True, "why": "OK %dms" % ms}
+    return {**ch, "alive": False, "why": "分片 %s" % sc}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--file", default="publish/live.json")
+    ap.add_argument("--dry", action="store_true")
+    a = ap.parse_args()
+    if not os.path.exists(a.file):
+        sys.exit("找不到 %s" % a.file)
+
+    doc = json.load(open(a.file, encoding="utf-8"))
+    chans = doc.get("channels") or []
+    fail = doc.get("fail") or {}
+    print("待测 %d 个频道…" % len(chans))
+
+    with ThreadPoolExecutor(WORKERS) as ex:
+        res = list(ex.map(probe, chans))
+
+    dropped = doc.get("dropped") or []
+    keep, bad = [], 0
+    for r in res:
+        name = r.get("name", "?")
+        if r["alive"]:
+            keep.append({k: v for k, v in r.items() if k not in ("alive", "why")})
+            fail.pop(name, None)
+            continue
+        n = int(fail.get(name, 0)) + 1
+        if r.get("url") and n < DROP_AFTER:
+            fail[name] = n
+            keep.append({k: v for k, v in r.items() if k not in ("alive", "why")})
+            bad += 1
+            print("  ✘ %-18s %-22s（第 %d 天，先留着）" % (name, r["why"], n))
+        elif r.get("url"):
+            fail.pop(name, None)
+            bad += 1
+            rec = {k: v for k, v in r.items() if k not in ("alive", "why")}
+            rec["why"] = r["why"]
+            rec["at"] = time.strftime("%Y-%m-%d", time.gmtime())
+            dropped.append(rec)
+            print("  ✘ %-18s %-22s（连续 %d 天，摘掉并记进 dropped）" % (name, r["why"], n))
+        else:
+            keep.append({k: v for k, v in r.items() if k not in ("alive", "why")})
+    print("\n保留 %d 个（其中 %d 个这轮不通但不删）" % (len(keep), bad))
+
+    if a.dry:
+        print("(dry run，未写入)")
+        return
+    doc["channels"] = keep
+    doc["dropped"] = dropped[-50:]      # 留档，想恢复时一个字都不用猜
+    doc["fail"] = fail
+    doc["checked"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    tmp = a.file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, a.file)
+    print("已写入 %s" % a.file)
+
+
+if __name__ == "__main__":
+    main()
