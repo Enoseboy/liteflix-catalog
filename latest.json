@@ -1,7 +1,7 @@
 {
-  "version": "2.5.0",
+  "version": "2.5.1",
   "size": 497306,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.5.0.apk",
-  "notes": "直播新增 16 个核心频道：央视 1/2/3/4/5/5+/6/13、湖南/浙江/江苏/东方/深圳/凤凰中文/凤凰资讯/CGTN\n这些台没有长期有效的公开直链，点击用系统浏览器打开官网直播页，1080P 不会失效\n频道表 73 个，官网频道标「官网」；自动换台会跳过它们\n播放器新增「官网」按钮：直链卡住时可以一键去官网看",
-  "updated": "2026-12-13"
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.5.1.apk",
+  "notes": "直播和片源清单的缓存从 6 小时缩短到 30 分钟\n自动测活/养源池更新后，半小时内就能在 App 里看到新频道和新站\n打开直播页会先显示旧列表，拉到新数据后自动刷新，不用手动点",
+  "updated": "2026-12-14"
 }
