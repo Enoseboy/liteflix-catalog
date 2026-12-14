@@ -24,6 +24,14 @@ import subprocess
 import sys
 import time
 
+# CI 的 Windows 运行机把 stdout 当成 cp1252，打印中文会抛 UnicodeEncodeError，
+# 体检本身是通过的，却因为一行 print 把整次构建判为失败。
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 源码根：本机旧布局是 src/，仓库布局是 app/
 SRC = next((os.path.join(ROOT, d) for d in ('app', 'src') if os.path.isdir(os.path.join(ROOT, d))),
