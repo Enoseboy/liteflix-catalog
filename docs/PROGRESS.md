@@ -5,6 +5,19 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-14 10:50] OpenBot
+- 版本：2.6.6（未发新版）；构建脚本改造 + 源码入库 + 发版自动化
+- 改了：`src/android/build.ps1`、`src/android/src/app/liteflix/mobile/MainActivity.java`（`appVersion()`）、`src/sw.js`、新增 `tools/ci_push_source.py`
+- 做了什么：
+  - `build.ps1` 参数化：`-AndroidSdk / -JdkBin / -KeyStore / -PassFile / -OutDir / -VersionCode`，自动发现 build-tools 与 android.jar，本机与 CI 共用一套
+  - aapt1 在 build-tools 36 里**忽略** `--version-code/--version-name`，改为在 `build/AndroidManifest.xml` 副本里替换；versionCode 规则定为 `major*10000+minor*100+patch`（2.7.0 → 20700）
+  - `appVersion()` 改成运行时读 `PackageInfo.versionName`，以后发版不用再改 Java 常量（原来写死 "2.6.6"，CI 发包会把更新检查弄坏）
+  - `sw.js` 缓存清单补上 `live.js`，`CACHE` 升 v22，离线壳测试转绿
+  - 源码整体进仓库 `app/`，文档进 `docs/`，`tools/` 放本地脚本；`TMDB_KEY` 改成环境变量，仓库里不再有真实 key
+  - 新增 `.github/workflows/release.yml`（未提交，令牌无 workflows 权限）：windows runner + JDK21 + SDK36 + 两个 Secrets → 构建 → `scripts/make_latest.py` → 提交
+- 验证：`build.ps1 -Version 9.9.9` 通过，`aapt dump badging` 显示 `versionCode=90909 versionName=9.9.9`，`apksigner` 指纹仍是 `1ca02f6a…06a73`；测试 42/42 全绿；测试包已删
+- 留给下一位：workflow 文件要网页建一次；`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD` 待填；每日流水线定时触发仍是 0 次
+
 ### [2026-12-14 04:20] OpenBot
 - 版本：2.6.6（versionCode 58）—— 字幕自动配 + 点画面出状态栏
 - **自动字幕**：`mountDirect` 后 1.4s 跑 `autoSubs()`，先 `imdbHit()` 用中文片名查 IMDb suggestion 拿 tt 号（`v3.sg.media-imdb.com/suggestion/x/<名>.json`，不用 key），再 `search/imdbid-<号>/sublanguageid-chi` 拉字幕，`rankSubs()` 排序：①与直链发布名的词重合数 ②与 IMDb 片名的相似度（多出来的词扣分，专治同名山寨片）③下载量

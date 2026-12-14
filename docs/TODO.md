@@ -36,6 +36,11 @@
 
 ## 排队中
 
+- [ ] **发版还差两步（用户操作）**
+  - 建 `.github/workflows/release.yml`（App 令牌无 workflows 权限，只能网页建；内容在 `dist/release.yml`）
+  - 填两个仓库 Secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`（base64 在 `tmp/keystore.b64.txt`，密码在 `src/android/signing/password.txt`）
+  - 弄完在 Actions → release → Run workflow 跑一次 2.6.7 验证；跑通后本地 `publish_update.py` 就可以退休了
+
 - [x] **GitHub 每日测活保活（流水线已通，定时待观察）**
   - 已就位：`scripts/discover_sources.py`（找源+初筛）、`scripts/probe_sources.py`（点播）、`scripts/probe_live.py`（直播）、`scripts/nurture.py`（养源池），均在 `Enoseboy/liteflix-catalog`
   - `probe-lists.yml` 已建（用户 2026-12-14 00:32 网页提交）；手动 Run workflow 第 2 次成功，机器人生成 `chore: discover + probe` 提交
@@ -62,6 +67,7 @@
 
 ## 已完成
 
+- [x] 自动发版流水线（2026-12-14）：`build.ps1` 参数化 + 版本注入 + `release.yml` + `scripts/make_latest.py`
 - [x] 搜源 → 初筛 → 严格测活 → 养源池（2026-12-14，Actions 手动跑通）
 - [x] 片源 / 直播清单 30 分钟热更新 + 条数变化轻提示（2.5.3）
 - [x] 画面比例 5 档：自适应 / 铺满 / 拉伸 / 16:9 / 4:3（2.6.3）
