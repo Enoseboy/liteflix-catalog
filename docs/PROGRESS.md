@@ -5,6 +5,11 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-15] Dot｜离线找源登记 v1.0
+- 版本：2.7.1 基线，仅功能分支；不发版。
+- 改动：`tools/source_registry.py`、`tests/test_source_registry.py`、[找源入口](SOURCE_DISCOVERY.md)、[Debug 记录及样例](debug/2026-12-15-source-registry-v1.0.md)、TODO/PROGRESS。未更改生产脚本、Actions、App、根目录 JSON。
+- 验证：Python 14/14 + Node 外层 28/28；样例四条默认关闭。实际片库验收需再核权和测终端，只输出未验证候选。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
