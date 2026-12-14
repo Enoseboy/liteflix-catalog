@@ -1,0 +1,116 @@
+param(
+  [Parameter(Mandatory = $true)][string]$Version,
+  [int]$VersionCode = 0,
+  [string]$AndroidSdk = '',
+  [string]$JdkBin = '',
+  [string]$KeyStore = '',
+  [string]$PassFile = '',
+  [string]$OutDir = '',
+  [switch]$Force
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$project = Split-Path -Parent $root
+
+# --- toolchain discovery (works on a dev box and on a CI runner) ---
+if (-not $AndroidSdk) {
+  if ($env:ANDROID_SDK_ROOT) { $AndroidSdk = $env:ANDROID_SDK_ROOT }
+  elseif ($env:ANDROID_HOME) { $AndroidSdk = $env:ANDROID_HOME }
+  else { $AndroidSdk = 'E:\AI\Codex\tools\android-use\0.1.0\android-sdk' }
+}
+if (-not $JdkBin) {
+  if ($env:JAVA_HOME) { $JdkBin = Join-Path $env:JAVA_HOME 'bin' }
+  else { $JdkBin = 'E:\AI\Codex\tools\android-use\0.1.0\jdk21\bin' }
+}
+if (-not (Test-Path $AndroidSdk)) { throw "Android SDK not found: $AndroidSdk" }
+if (-not (Test-Path (Join-Path $JdkBin 'javac.exe'))) { throw "javac not found in: $JdkBin" }
+$env:JAVA_HOME = Split-Path -Parent $JdkBin
+$env:PATH = "$JdkBin;$env:PATH"
+
+# highest build-tools that ships d8.bat
+$btRoot = Join-Path $AndroidSdk 'build-tools'
+if (-not (Test-Path $btRoot)) { throw "build-tools missing under $AndroidSdk" }
+$tools = Get-ChildItem $btRoot -Directory |
+  Where-Object { Test-Path (Join-Path $_.FullName 'd8.bat') } |
+  Sort-Object { [version]$_.Name } -Descending |
+  Select-Object -First 1 -ExpandProperty FullName
+if (-not $tools) { throw 'no build-tools with d8.bat (install build-tools;36.0.0)' }
+
+# android.jar: sdkmanager layout is platforms/<ver>/android.jar,
+# the portable SDK may nest it as platforms/<ver>/<ver>/android.jar
+$jar = Get-ChildItem (Join-Path $AndroidSdk 'platforms') -Recurse -Filter 'android.jar' -ErrorAction SilentlyContinue |
+  Sort-Object Length -Descending | Select-Object -First 1 -ExpandProperty FullName
+if (-not $jar) { throw 'android.jar not found (install platforms;android-36)' }
+
+# --- version code: major*10000 + minor*100 + patch (monotonic, order-safe) ---
+if ($VersionCode -le 0) {
+  $p = $Version.TrimStart('v').Split('.')
+  while ($p.Count -lt 3) { $p += '0' }
+  $VersionCode = [int]$p[0] * 10000 + [int]$p[1] * 100 + [int]$p[2]
+}
+
+# --- signing material: param, then env (CI), then local default ---
+if (-not $KeyStore) {
+  if ($env:LITEFLIX_KEYSTORE) { $KeyStore = $env:LITEFLIX_KEYSTORE }
+  else { $KeyStore = Join-Path $root 'signing\liteflix.keystore' }
+}
+if (-not $PassFile) {
+  if ($env:LITEFLIX_PASSFILE) { $PassFile = $env:LITEFLIX_PASSFILE }
+  else { $PassFile = Join-Path $root 'signing\password.txt' }
+}
+if (-not (Test-Path -LiteralPath $KeyStore)) { throw "keystore missing: $KeyStore" }
+if (-not (Test-Path -LiteralPath $PassFile)) { throw "keystore password file missing: $PassFile" }
+
+$work = "$root\build"
+$out = if ($OutDir) { $OutDir } else { "$project\dist" }
+New-Item -ItemType Directory -Force -Path "$work\classes", "$work\dex", "$root\assets", "$root\res\drawable", $out | Out-Null
+
+# Source guard (added after the 2026-12-13 truncated-source incident):
+# snapshot + integrity check before every build. ASCII only on purpose:
+# PowerShell reads this file as ANSI, so non-ASCII text breaks parsing.
+$repo = Split-Path -Parent $project
+$guard = Join-Path $repo 'tools\safe_edit.py'
+if (Test-Path $guard) {
+  & python $guard snap --quiet
+  if ($LASTEXITCODE -ne 0) { throw 'source snapshot failed' }
+  & python $guard check
+  if ($LASTEXITCODE -ne 0) { throw 'source check failed: critical source file empty or broken, build stopped' }
+}
+# aapt1 in build-tools 36 ignores --version-code/--version-name, so the
+# manifest is patched into the work dir instead of editing the source file.
+$manifest = Join-Path $work 'AndroidManifest.xml'
+$man = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'AndroidManifest.xml')
+$man = [regex]::Replace($man, 'android:versionCode="[^"]*"', ('android:versionCode="' + $VersionCode + '"'))
+$man = [regex]::Replace($man, 'android:versionName="[^"]*"', ('android:versionName="' + $Version + '"'))
+[IO.File]::WriteAllText($manifest, $man, (New-Object System.Text.UTF8Encoding($false)))
+$webFiles = @('index.html','icon.svg','manifest.webmanifest','sw.js','catalog-data.js','library.js','store.js','remote.js','app.js','settings.js','source-lines.js','health.js','mac-source.js','live.js','hls.min.js','qa.html','qa.mp4')
+foreach ($f in $webFiles) { $src = Join-Path $project $f; if (Test-Path $src) { Copy-Item $src "$root\assets" -Force } else { Write-Host "skip (missing): $f" } }
+& "$tools\aapt.exe" package -f -M $manifest -S "$root\res" -A "$root\assets" -I $jar -F "$work\resources.apk"
+if ($LASTEXITCODE -ne 0) { throw 'aapt failed' }
+$sources = Get-ChildItem "$root\src" -Recurse -Filter *.java | ForEach-Object FullName
+& "$JdkBin\javac.exe" -source 8 -target 8 -nowarn -cp $jar -d "$work\classes" $sources
+if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
+$classes = Get-ChildItem "$work\classes" -Recurse -Filter *.class | ForEach-Object FullName
+& "$tools\d8.bat" --lib $jar --output "$work\dex" $classes
+if ($LASTEXITCODE -ne 0) { throw 'd8 failed' }
+Copy-Item "$work\resources.apk" "$work\unsigned.apk" -Force
+Push-Location "$work\dex"
+try { & "$tools\aapt.exe" add "$work\unsigned.apk" classes.dex } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0) { throw 'aapt add failed' }
+& "$tools\zipalign.exe" -f 4 "$work\unsigned.apk" "$work\aligned.apk"
+if ($LASTEXITCODE -ne 0) { throw 'zipalign failed' }
+$apk = Join-Path $out "LiteFlix-Android-v$Version-TEST.apk"
+if (Test-Path -LiteralPath $apk) {
+  if ($Force) { Remove-Item -LiteralPath $apk -Force }
+  else { throw "artefact already exists: $apk (use -Force to overwrite)" }
+}
+& "$tools\apksigner.bat" sign --ks $KeyStore --ks-key-alias liteflix --ks-pass "file:$PassFile" --out $apk "$work\aligned.apk"
+if ($LASTEXITCODE -ne 0) { throw 'sign failed' }
+& "$tools\apksigner.bat" verify $apk
+if ($LASTEXITCODE -ne 0) { throw 'verify failed' }
+
+# machine-readable summary (the release workflow reads these lines)
+$size = (Get-Item -LiteralPath $apk).Length
+$hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLower()
+Write-Host "BUILD_OK version=$Version code=$VersionCode size=$size sha256=$hash apk=$apk"
+Get-Item -LiteralPath $apk | Select-Object FullName, Length

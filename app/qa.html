@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>LiteFlix QA</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{background:#121212;color:white;font:18px sans-serif;padding:16px}video{width:100%}pre{white-space:pre-wrap}</style>
+<h1>LiteFlix 1.6.1 device QA</h1><div id="stage"></div><div id="status"></div><div id="buttons"></div><pre id="out"></pre>
+<script src="direct-player.js"></script>
+<script>
+const byId=id=>document.getElementById(id), player=new DirectPlayer({stage:byId('stage'),status:byId('status'),buttons:byId('buttons'),timeout:6000});
+const urls=['/qa-a.mp4','/qa-b.mp4','/qa-error.mp4'].map(x=>new URL(x,location.href).href);
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const log=(x)=>{byId('out').textContent+=x+'\n';console.log(x);};
+async function until(fn,label,ms=10000){const end=performance.now()+ms;while(performance.now()<end){if(fn())return;await delay(80);}throw Error(label+' current='+player.current+' state='+player.video?.readyState+' error='+player.video?.error?.code+' time='+player.video?.currentTime);}
+(async()=>{
+  if(localStorage.getItem('liteflix-recent')!==null)log('QA_EXISTING_HISTORY present');else log('QA_EXISTING_HISTORY absent');
+  log('QA_START');
+  player.start(urls.slice(0,2));
+  await until(()=>player.video?.currentTime>2,'A did not play');
+  const a=player.video, pos=a.currentTime;
+  if(a.videoWidth!==1920||a.videoHeight!==1080)throw Error('unexpected resolution');
+  player.select(1,true);
+  await until(()=>player.current===1&&player.video!==a&&!player.video.paused&&player.video.currentTime>pos+.3,'A to B did not resume');
+  if(player.video.currentTime>pos+2)throw Error('resumed at unexpected position');
+  log('QA_SWITCH_PASS from='+pos.toFixed(2)+' resumed='+player.video.currentTime.toFixed(2));
+  player.video.pause();
+  const paused=player.video.currentTime;
+  player.select(0,true);
+  await until(()=>player.current===0&&player.video?.readyState>=3&&Math.abs(player.video.currentTime-paused)<.35,'paused position not restored');
+  await delay(450);
+  if(!player.video.paused||Math.abs(player.video.currentTime-paused)>.35)throw Error('pause not carried');
+  log('QA_PAUSE_PASS at='+paused.toFixed(2));
+  await player.video.play();
+  player.video.currentTime=17;
+  await until(()=>player.video.currentTime>17.2&&!player.video.seeking,'seek not completed');
+  log('QA_SEEK_PASS');
+  player.start([urls[2],urls[1]]);
+  await until(()=>player.current===1&&player.video?.currentTime>1,'503 failover did not play');
+  log('QA_FAILOVER_PASS');
+  const v=player.video, start=performance.now(), from=v.currentTime;
+  let waits=0; v.addEventListener('waiting',()=>waits++);
+  const q0=v.getVideoPlaybackQuality();
+  await until(()=>v.currentTime>=from+60,'continuous playback stalled',73000);
+  const q=v.getVideoPlaybackQuality(), ms=performance.now()-start;
+  const frames=q.totalVideoFrames-q0.totalVideoFrames, drops=q.droppedVideoFrames-q0.droppedVideoFrames;
+  log('QA_1080P seconds='+(v.currentTime-from).toFixed(2)+' wallMs='+Math.round(ms)+' frames='+frames+' dropped='+drops+' waiting='+waits);
+  if(waits>0||!frames||drops/frames>.01)throw Error('continuity criteria not met');
+  log('QA_PASS');v.pause();
+})().catch(e=>log('QA_FAIL '+e.message));
+</script>

@@ -1,0 +1,13 @@
+# 构建产物与本地签名
+app/dist/
+app/android/build/
+app/android/assets/
+app/android/signing/
+**/__pycache__/
+*.pyc
+*.idsig
+
+# 本地临时
+*.log
+tmp/
+snapshots/

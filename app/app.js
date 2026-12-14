@@ -1,0 +1,2602 @@
+'use strict';
+/*
+ * app.js — LiteFlix v1.9 界面层
+ * 四个页签：首页 / 发现 / 搜索 / 我的
+ * 详情页与播放器是全屏 sheet；所有交互走 [data-act] 委托。
+ */
+(function (global) {
+  const L = global.LiteFlixLibrary;
+  const S = global.LiteFlixStore;
+  const SET = global.LiteFlixSettings;
+  const LINES = global.LiteFlixLines;
+  const H = global.LiteFlixHealth;
+  const REMOTE = global.LiteFlixRemote;
+  const MAC = global.LiteFlixMac;
+  const APP_VER = (function () {
+    const nb = global.LiteFlixNative;
+    try { if (nb && typeof nb.appVersion === 'function') return String(nb.appVersion()); } catch (e) { /* */ }
+    return '2.0.0';
+  })();
+
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+  const state = {
+    tab: 'home',
+    hero: 0,
+    heroTimer: null,
+    dvMode: 'calendar',
+    year: 'soon',
+    rankId: null,
+    q: '',
+    fType: 'all',
+    fYear: 'all',
+    m: null,
+    season: 1,
+    episode: 1,
+    lineId: null,
+    loaded: false,
+    playTimer: null,
+    skipTried: {},
+    direct: null,
+    directAll: [],
+    directSite: null,
+    directTried: {},
+    autoSw: { n: 0 },
+    ads: [],
+    adSkips: 0,
+    hls: null,
+    dlTimer: null,
+    dlId: null,
+    directPending: false,
+    directTimer: null,
+    webPicked: false,
+    online: [],
+    onlineFor: '',
+    liveGroup: '全部',
+    liveCh: null,
+    liveHls: null,
+    liveTimer: null,
+    liveTry: 0
+  };
+
+  // 只存在于片源里的片：临时放这里给播放器用，不进片库
+  const TMP = new Map();
+  function mediaByKey(key) { return L.byId(key) || TMP.get(key) || null; }
+
+  const ICON = {
+    play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.2A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.8C19 15.6 12 20 12 20z"/></svg>',
+    down: '<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>',
+    share: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v6H4V5h6"/></svg>',
+    clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+    star: '<svg viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.5.8-4 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4-3.9 5.5-.8z"/></svg>',
+    box: '<svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg>',
+    mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M4 7.5l8 5.5 8-5.5"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M19.1 14.9a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.5 1z"/></svg>',
+    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 8.2v.6"/></svg>',
+    tv: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>',
+    right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+    back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>'
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('on'), 1900);
+  }
+  function typeName(m) { return m.type === 'movie' ? '电影' : '剧集'; }
+  function countryName(c) {
+    return ({ US: '美国', CN: '中国大陆', HK: '中国香港', TW: '中国台湾', JP: '日本', KR: '韩国', GB: '英国', TH: '泰国', FR: '法国', DE: '德国', IN: '印度', ES: '西班牙', IT: '意大利', CA: '加拿大', AU: '澳大利亚' })[c] || c || '';
+  }
+
+
+  /* 把数据交给壳子落盘（/sdcard/Android/data/<pkg>/files/export/），adb 能直接取回 */
+  function nativeSave(name, obj) {
+    try {
+      if (window.LiteFlixNative && window.LiteFlixNative.saveText) {
+        window.LiteFlixNative.saveText(name, JSON.stringify(obj));
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  function exportFeedback() {
+    const ok = nativeSave('lf-feedback.json', { at: Date.now(), feedback: S.feedback() });
+    toast(ok ? '已导出到手机 export 目录' : '导出失败（需要在 APP 里用）');
+    return ok;
+  }
+
+  /* ---------------- 卡片 / 轨道 ---------------- */
+  function card(m, opts) {
+    const o = opts || {};
+    const badge = L.badge(m);
+    const cls = m.date && m.date > L.today() ? 'bg p' : 'bg';
+    return `<button class="card" data-act="open" data-key="${m.key}">
+      <div class="art"><img src="${esc(m.poster)}" loading="lazy" decoding="async" alt=""
+        onerror="LFImgFail(this)">
+        ${m.rating >= 1 ? `<span class="score-b">${m.rating.toFixed(1)}</span>` : ''}
+        <span class="${cls}">${esc(badge)}</span></div>
+      <div class="nm">${esc(m.name)}</div>
+      ${o.sub ? `<div class="sb">${esc(m.year || '')}${o.sub === true ? '' : ' · ' + esc(o.sub)}</div>` : ''}
+    </button>`;
+  }
+
+  function railRow(rail, limit) {
+    if (!rail || !rail.items.length) return '';
+    const items = rail.items.slice(0, limit || 18);
+    return `<section class="row">
+      <div class="row-head"><h2>${esc(rail.title)}</h2>
+        <button class="more" data-act="rail" data-id="${rail.id}">全部 ${ICON.right}</button></div>
+      <div class="rail">${items.map((m) => card(m)).join('')}</div>
+    </section>`;
+  }
+
+  /* ---------------- 首页 ---------------- */
+  function renderHome() {
+    const rails = L.rails();
+    const trending = rails.find((r) => r.id === 'trending') || rails[0];
+    const pool = (trending ? trending.items : L.all());
+    const released = pool.filter((m) => !m.date || m.date <= L.today());
+    const heroes = (released.length >= 3 ? released : pool).slice(0, 6);
+    if (state.hero >= heroes.length) state.hero = 0;
+    const h = heroes[state.hero];
+    if (!h) return '<div class="empty">片库是空的，检查一下 catalog-data.js</div>';
+
+    const heroHtml = `<div class="hero">
+      ${heroes.map((m, i) => `<div class="hero-art ${i === state.hero ? 'on' : ''}"
+        style="background-image:url('${esc(m.backdrop || m.posterBig)}')"></div>`).join('')}
+      <div class="hero-body">
+        <span class="hero-tag">本周热门</span>
+        <h1 class="hero-title">${esc(h.name)}</h1>
+        <div class="hero-meta">
+          ${h.rating >= 1 ? `<span class="score">★ ${h.rating.toFixed(1)}</span>` : ''}
+          <span>${esc(h.year)}</span><span>${typeName(h)}</span>
+          ${h.country ? `<span>${esc(countryName(h.country))}</span>` : ''}
+          <span class="chip">${esc(L.badge(h))}</span>
+        </div>
+        <p class="hero-desc">${esc(h.summary || '暂无简介')}</p>
+        <div class="hero-actions">
+          <button class="btn-main" data-act="play" data-key="${h.key}">${ICON.play} 立即播放</button>
+          <button class="btn-ghost" data-act="open" data-key="${h.key}">${ICON.info} 详情</button>
+        </div>
+      </div></div>
+      <div class="dots">${heroes.map((_, i) => `<i class="${i === state.hero ? 'on' : ''}" data-act="hero" data-i="${i}"></i>`).join('')}</div>`;
+
+    const order = ['global-new', 'week-movie', 'week-cn', 'week-us', 'week-kr', 'week-jp', 'week-th', 'week-gb', 'week-anime', 'week-variety', 'movie-top', 'tv-top'];
+    const body = order.map((id) => railRow(L.rail(id), 18)).join('');
+    return `<div class="page">${heroHtml}${body}<div style="height:16px"></div></div>`;
+  }
+
+  function startHeroTimer() {
+    stopHeroTimer();
+    state.heroTimer = setInterval(() => {
+      const rails = L.rails();
+      const t = rails.find((r) => r.id === 'trending') || rails[0];
+      const pool = t ? t.items : [];
+      const released = pool.filter((m) => !m.date || m.date <= L.today());
+      const n = Math.min(6, (released.length >= 3 ? released : pool).length);
+      if (n < 2) return;
+      state.hero = (state.hero + 1) % n;
+      if (state.tab === 'home') render();
+    }, 6000);
+  }
+  function stopHeroTimer() { if (state.heroTimer) clearInterval(state.heroTimer); state.heroTimer = null; }
+
+
+  // 图片失败重试一次：TMDB 图床在国内会偶发单张失败，重试往往就好了
+  window.LFUpdateStatus = function (m) {
+    const el = document.getElementById('upMsg');
+    if (el) el.textContent = m;
+  };
+
+  window.LFImgFail = function (el) {
+    if (!el || !el.parentNode) return;
+    if (el.dataset.retry) {
+      if (el.parentNode.classList.contains('art')) el.parentNode.classList.add('ph');
+      el.remove();
+      return;
+    }
+    el.dataset.retry = '1';
+    const base = el.src.split('?')[0];
+    const alt = base.includes('images.tmdb.org')
+      ? base.replace('images.tmdb.org', 'image.tmdb.org')
+      : base.replace('image.tmdb.org', 'images.tmdb.org');
+    setTimeout(() => { el.src = alt + '?r=' + Date.now(); }, 600);
+  };
+  /* ---------------- 发现 ---------------- */
+  function renderDiscover() {
+    const segs = `<div class="segs">
+      ${[['calendar', '上映表'], ['rank', '排行榜'], ['topic', '专题']].map(([k, t]) =>
+        `<button data-act="dvmode" data-v="${k}" class="${state.dvMode === k ? 'on' : ''}">${t}</button>`).join('')}
+    </div>`;
+    let body = '';
+    if (state.dvMode === 'calendar') body = calendarBody();
+    else if (state.dvMode === 'rank') body = rankBody();
+    else body = topicBody();
+    return `<div class="page">${segs}${body}</div>`;
+  }
+
+  function calendarBody() {
+    const ys = L.years();
+    const years = `<div class="years">
+      <button class="yr ${state.year === 'soon' ? 'on' : ''}" data-act="year" data-y="soon">即将上映</button>
+      ${ys.years.map((y) => `<button class="yr ${state.year === y ? 'on' : ''}" data-act="year" data-y="${y}">${y}</button>`).join('')}
+    </div>`;
+    const months = L.calendar(state.year);
+    if (!months.length) return years + '<div class="empty">这一年还没有片源</div>';
+    const tl = `<div class="tl">${months.map((mo) => `
+      <div class="month"><span class="pill">${mo.label}</span></div>
+      ${mo.days.map((d) => `<div class="day">
+        <div class="day-head"><b>${esc(d.label)}</b><span>[${d.items.length}部]</span></div>
+        <div class="grid3">${d.items.slice(0, 30).map((m) => card(m)).join('')}</div>
+      </div>`).join('')}`).join('')}</div>`;
+    return years + tl;
+  }
+
+  function rankBody() {
+    const list = L.rankings();
+    if (!list.length) return '<div class="empty">没有排行榜数据</div>';
+    const cur = list.find((r) => r.id === state.rankId) || list[0];
+    const chips = `<div class="segs">${list.map((r) =>
+      `<button data-act="rank" data-id="${r.id}" class="${r.id === cur.id ? 'on' : ''}">${esc(r.title)}</button>`).join('')}</div>`;
+    const rows = `<div class="rank-list">${cur.items.map((m, i) => `
+      <button class="rank" data-act="open" data-key="${m.key}">
+        <div class="n">${i + 1}</div>
+        <img src="${esc(m.poster)}" loading="lazy" alt="" onerror="LFImgFail(this)">
+        <div class="info"><b>${esc(m.name)}</b><span>${esc(m.year)} · ${typeName(m)}${m.country ? ' · ' + esc(countryName(m.country)) : ''}</span></div>
+        ${m.rating >= 1 ? `<div class="rate">${m.rating.toFixed(1)}</div>` : ''}
+      </button>`).join('')}</div>`;
+    return chips + rows;
+  }
+
+  function topicBody() {
+    const rails = L.rails().filter((r) => r.id !== 'trending');
+    const cards = rails.slice(0, 12).map((r) => {
+      const cover = r.items[0];
+      const art = cover ? (cover.backdropSmall || cover.poster || '') : '';
+      return `<button class="card" data-act="rail" data-id="${r.id}">
+        <div class="art"><img src="${esc(art)}" loading="lazy" alt=""
+          onerror="LFImgFail(this)">
+          <span class="bg">${r.items.length} 部</span></div>
+        <div class="nm">${esc(r.title)}</div>
+      </button>`;
+    }).join('');
+    return `<div class="grid4" style="padding:16px">${cards}</div>`;
+  }
+
+  /* ---------------- 搜索 ---------------- */
+  const HOT = ['沙丘', '复仇者联盟', '疯狂动物城', '唐人街探案', '海贼王', '甄嬛传', '三体', '鱿鱼游戏'];
+
+  /* 片库没有的片，联网去 7 家片源里搜：结果只刷新小块，不重绘整页（否则输入框会失焦） */
+  let onlineTimer = null;
+
+  function onlineBoxHtml() {
+    const q = state.q.trim();
+    if (q.length < 2) return '';
+    if (state.onlineFor !== q) {
+      return `<div class="ol-wrap"><div class="ol-head">在线片源<span>查 ${MAC.SITES.length} 家</span></div>
+        <div class="ol-tip">片库没有的片子也会在这里找到…</div></div>`;
+    }
+    const list = state.online || [];
+    if (!list.length) {
+      return `<div class="ol-wrap"><div class="ol-tip">${MAC.SITES.length} 家片源里也没有「${esc(q)}」，换个关键词试试</div></div>`;
+    }
+    return `<div class="ol-wrap"><div class="ol-head">在线片源<span>${list.length} 条</span></div>
+      <div class="ol-tip">片库里没有的片，在这里点开直接播</div>
+      <div class="rows">${list.slice(0, 15).map((h, i) => `
+        <button class="li" data-act="online" data-i="${i}">
+          ${h.pic ? `<img src="${esc(h.pic)}" loading="lazy" alt="">` : '<div class="li-ph"></div>'}
+          <div class="inf"><b>${esc(h.name)}</b><span>${esc(h.year || '')}${h.year ? ' · ' : ''}${esc(h.also.join(' / '))}${h.episodes > 1 ? ' · ' + h.episodes + ' 集' : ''}</span></div>
+          <span class="x">${ICON.play}</span></button>`).join('')}</div></div>`;
+  }
+
+  function scheduleOnline() {
+    clearTimeout(onlineTimer);
+    const q = state.q.trim();
+    if (q.length < 2) { state.online = []; state.onlineFor = ''; return; }
+    if (state.onlineFor === q) return;
+    onlineTimer = setTimeout(async () => {
+      let hits = [];
+      try { hits = await MAC.searchSites(q); } catch (e) { hits = []; }
+      if (state.tab !== 'search' || state.q.trim() !== q) return;
+      state.online = hits;
+      state.onlineFor = q;
+      const box = $('#onlineBox');
+      if (box) box.innerHTML = onlineBoxHtml();
+    }, 600);
+  }
+
+  // 点在线片：造一个临时片对象，走同一套播放器（直连片源 + 选集）
+  function openOnline(i) {
+    const h = (state.online || [])[i];
+    if (!h) return;
+    const key = h.key;
+    TMP.set(key, {
+      key,
+      name: h.name,
+      year: h.year,
+      type: h.type,
+      poster: h.pic || '',
+      backdrop: h.pic || '',
+      rating: 0,
+      date: '',
+      online: true,
+      seasons: [h.episodes || 1]
+    });
+    state.season = 1;
+    state.episode = 1;
+    openPlayer(key);
+  }
+
+  function renderSearch() {
+    const results = state.q ? L.search(state.q, 120) : [];
+    const filtered = L.filter(results, { type: state.fType, year: state.fYear });
+    const head = `<div class="searchwrap"><div class="searchbox">
+      ${ICON.search}<input id="q" type="search" inputmode="search" placeholder="搜片名、剧名" value="${esc(state.q)}">
+      ${state.q ? '<button data-act="clearq">清空</button>' : ''}
+    </div></div>`;
+
+    if (!state.q) {
+      const fav = S.favorites().slice(0, 6).map((x) => L.byId(x.key)).filter(Boolean);
+      return `<div class="page">${head}
+        <div class="hot"><h3>热门搜索</h3><div class="chips">
+          ${HOT.map((w) => `<button data-act="hot" data-w="${esc(w)}">${esc(w)}</button>`).join('')}
+        </div></div>
+        ${fav.length ? `<section class="row"><div class="row-head"><h2>我的收藏</h2>
+          <button class="more" data-act="panel" data-p="fav">全部 ${ICON.right}</button></div>
+          <div class="rail">${fav.map((m) => card(m)).join('')}</div></section>` : ''}
+      </div>`;
+    }
+
+    const filters = `<div class="filters">
+      ${[['all', '全部'], ['movie', '电影'], ['tv', '剧集']].map(([v, t]) =>
+        `<button class="f ${state.fType === v ? 'on' : ''}" data-act="ftype" data-v="${v}">${t}</button>`).join('')}
+      <button class="f ${state.fYear === 'all' ? 'on' : ''}" data-act="fyear" data-v="all">全部年份</button>
+      ${['2026', '2025', '2024', '2023', '2022'].map((y) =>
+        `<button class="f ${state.fYear === y ? 'on' : ''}" data-act="fyear" data-v="${y}">${y}</button>`).join('')}
+    </div>`;
+    const body = filtered.length
+      ? `<div class="shead"><b>${filtered.length}</b> 个结果</div><div class="grid3" style="padding:0 16px 24px">${filtered.slice(0, 90).map((m) => card(m)).join('')}</div>`
+      : `<div class="empty">本地片库没有「${esc(state.q)}」<br>正在片源里找，稍等一两秒</div>`;
+    scheduleOnline();
+    return `<div class="page">${head}${filters}${body}<div id="onlineBox">${onlineBoxHtml()}</div></div>`;
+  }
+
+  /* ---------------- 我的 ---------------- */
+  function renderMe() {
+    const p = S.profile();
+    const fav = S.favorites().length;
+    const hist = S.history().length;
+    const dl = S.downloads().length;
+    const v = REMOTE.installed().version;
+    return `<div class="page">
+      <button class="pcard" data-act="account">
+        <div class="pavatar">${esc(p.emoji || '🍿')}</div>
+        <div class="pinfo">
+          <b>${p.name ? esc(p.name) : '点这里登录'}</b>
+          <span>${p.name ? '本机账号 · 收藏和记录只存在这台手机' : '设个昵称就算登录，收藏/历史/求片都会记在名下'}</span>
+        </div>
+        <div class="tb-btn" aria-hidden="true">${ICON.right}</div>
+      </button>
+      <div class="pstats">
+        <div><b>${fav}</b><span>收藏</span></div>
+        <div><b>${hist}</b><span>观看</span></div>
+        <div><b>${dl}</b><span>缓存</span></div>
+        <div><b>${L.all().length}</b><span>片库</span></div>
+      </div>
+      <div class="pquick">
+        <button data-act="panel" data-p="fav">${ICON.star}我的收藏</button>
+        <button data-act="panel" data-p="hist">${ICON.clock}观看历史</button>
+        <button data-act="panel" data-p="dl">${ICON.box}下载缓存</button>
+        <button data-act="panel" data-p="fb">${ICON.mail}反馈求片</button>
+      </div>
+      <div class="plist">
+        <button data-act="update"><span>${ICON.info}</span>片库更新<span class="val">${esc(v)} ${ICON.right}</span></button>
+        <button data-act="appversion"><span>${ICON.tv}</span>APP 版本<span class="val">${esc(APP_VER)} · 检查更新 ${ICON.right}</span></button>
+        <button data-act="panel" data-p="set"><span>${ICON.gear}</span>播放与网络设置<span class="val">${ICON.right}</span></button>
+        <button data-act="about"><span>${ICON.info}</span>关于 LiteFlix<span class="val">${ICON.right}</span></button>
+      </div>
+      <div style="padding:16px">
+        <button class="btn-ghost" style="width:100%;justify-content:center" data-act="wipe">清除本机数据</button>
+        <div class="hint">清除会删除收藏、观看历史、缓存片单和求片记录。片库和设置不受影响。</div>
+      </div>
+    </div>`;
+  }
+
+  /* ---------------- 主渲染 ---------------- */
+  function render() {
+    const view = $('#view');
+    stopHeroTimer();
+    if (!L.available()) {
+      view.innerHTML = '<div class="empty">片库没有加载成功<br>catalog-data.js 可能缺失</div>';
+      return;
+    }
+    if (state.tab === 'home') { view.innerHTML = renderHome(); startHeroTimer(); }
+    else if (state.tab === 'discover') view.innerHTML = renderDiscover();
+    else if (state.tab === 'search') view.innerHTML = renderSearch();
+    else if (state.tab === 'live') view.innerHTML = renderLive();
+    else view.innerHTML = renderMe();
+    $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
+    window.scrollTo(0, 0);
+    view.scrollTop = 0;
+  }
+
+  // 片源清单变了（mac-source 广播），提示一句
+  let srcToastDone = false;
+  document.addEventListener('lf-sources', (e) => {
+    if (srcToastDone) return;
+    srcToastDone = true;
+    const d = (e && e.detail) || {};
+    toast('片源清单已更新：' + (d.n || '?') + ' 个站');
+  });
+
+  function goTab(tab) {
+    if (state.tab === tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    state.tab = tab;
+    render();
+    if (tab === 'live' && window.LiteFlixLive) {
+      const before = window.LiteFlixLive.list().length;
+      window.LiteFlixLive.refresh(false).then((r) => {
+        if (!r || !r.ok) return;
+        if (state.tab === 'live') render();
+        // 拉到新清单且频道数变了就提示一句（缓存命中不提示）
+        if (!r.cached && r.n && r.n !== before) toast('直播频道已更新：' + r.n + ' 个');
+      }).catch(() => {});
+    }
+  }
+
+  /* ---------------- 详情 ---------------- */
+  function openDetail(key, opts) {
+    const m = L.byId(key);
+    if (!m) return;
+    state.m = m;
+    state.season = (opts && opts.season) || 1;
+    state.episode = (opts && opts.episode) || 1;
+    state.loaded = false;
+
+    const fav = S.isFavorite(m.key);
+    const dl = S.isDownload(m.key);
+    const eps = m.seasons.length ? m.seasons[state.season - 1] || 0 : 0;
+    const ctx = { season: state.season, episode: state.episode };
+    const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
+
+    const linesHtml = lines.map((l) => {
+      const st = H.get(l) || 'unknown';
+      return `<button class="line" data-act="play" data-key="${m.key}" data-line="${l.id}">
+        <b>${esc(shortLine(l.label))}</b>
+        <div class="sub"><span class="q">${m.type === 'movie' ? '正片' : '第' + state.episode + '集'}</span>
+        <span class="h ${st}"></span></div>
+      </button>`;
+    }).join('');
+
+    const seasonsHtml = m.seasons.length > 1
+      ? `<div class="seasons">${m.seasons.map((n, i) =>
+          `<button data-act="season" data-i="${i + 1}" class="${state.season === i + 1 ? 'on' : ''}">第${i + 1}季 (${n})</button>`).join('')}</div>`
+      : '';
+    const epHtml = m.type === 'tv'
+      ? `<div class="eps">${(eps ? Array.from({ length: Math.min(eps, 60) }, (_, i) => i + 1) : [1]).map((n) =>
+          `<button class="ep ${n === state.episode ? 'on' : ''}" data-act="ep" data-n="${n}">第${n}集</button>`).join('')}</div>`
+      : `<div class="eps"><button class="ep on" data-act="ep" data-n="1">正片</button></div>`;
+
+    const recs = L.related(m, 12);
+
+    $('#detail').innerHTML = `
+      <div class="d-hero"><div class="bg" style="background-image:url('${esc(m.backdrop)}')"></div>
+        <div class="bar"><button class="icon-back" data-act="closeDetail">${ICON.back}</button>
+          <div style="flex:1"></div></div>
+      </div>
+      <div class="d-title"><h1>${esc(m.name)}</h1>
+        <div class="d-meta">
+          ${m.rating >= 1 ? `<span class="sc">★ ${m.rating.toFixed(1)}</span>` : ''}
+          <span>${esc(m.year)}</span><span>${typeName(m)}</span>
+          ${m.country ? `<span>${esc(countryName(m.country))}</span>` : ''}
+          <span class="tg">${esc(L.badge(m))}</span>
+        </div></div>
+      <p class="d-desc fold" id="ddesc">${esc(m.summary || '暂无简介')}</p>
+      <button class="d-fold" data-act="fold">展开简介</button>
+      <div class="d-acts">
+        ${m.date && m.date > L.today()
+          ? `<button class="btn-main" data-act="fav" data-key="${m.key}">${ICON.star} ${m.date} 上映 · 先收藏</button>`
+          : `<button class="btn-main" data-act="play" data-key="${m.key}">${ICON.play} 立即播放</button>`}
+        <button class="ic ${fav ? 'on' : ''}" data-act="fav" data-key="${m.key}">${ICON.heart}${fav ? '已收藏' : '收藏'}</button>
+        <button class="ic ${dl ? 'on' : ''}" data-act="dl" data-key="${m.key}">${ICON.down}${dl ? '已缓存' : '缓存'}</button>
+      </div>
+      <div class="sec-h"><h3>播放线路</h3><span class="r">${lines.length} 条可用</span></div>
+      <div class="lines" id="dlines">${linesHtml}</div>
+      <div class="sec-h"><h3>选集</h3><span class="r">${m.type === 'tv' ? (eps ? '共 ' + eps + ' 集' : '线路自带集数') : '正片'}</span></div>
+      ${seasonsHtml}<div id="deps">${epHtml}</div>
+      <div class="sec-h"><h3>相关推荐</h3></div>
+      <div class="rail" style="padding-bottom:22px">${recs.map((x) => card(x)).join('')}</div>`;
+    $('#detail').classList.add('open');
+    $('#detail').scrollTop = 0;
+
+    // 后台探测线路，回来更新小圆点
+    H.probeAll(lines, m, ctx).then((res) => {
+      $$('#dlines .line').forEach((btn) => {
+        const id = btn.dataset.line;
+        const dot = $('.h', btn);
+        if (dot && res[id]) dot.className = 'h ' + res[id];
+      });
+    }).catch(() => {});
+  }
+
+  // 线路名去噪：保留品牌，去掉说明性后缀；VidSrc 有两个版本，用 VIP 区分
+  function shortLine(label) {
+    return String(label)
+      .replace(/\s*TO\s+VIP/i, ' VIP')
+      .replace(/\s*(多语言|Live|Pro|\(IMDb\))/g, '')
+      .replace(/\s+/g, ' ')
+      .trim() || label;
+  }
+
+  function closeDetail() {
+    $('#detail').classList.remove('open');
+    $('#detail').innerHTML = '';
+    state.m = null;
+  }
+
+  /* ---------------- 播放器 ---------------- */
+  function openPlayer(key, lineId, opts) {
+    const m = mediaByKey(key);
+    if (!m) return;
+    if (m.date && m.date > L.today()) {
+      toast('《' + m.name + '》' + m.date + ' 上映，还没有片源');
+      return;
+    }
+    // 换了另一部片就忘了上次选的那家，否则又要先去问它一遍，白等 9 秒
+    if (!state.m || state.m.key !== m.key) state.directSite = null;
+    state.m = m;
+    if (opts && opts.season) state.season = opts.season;
+    if (opts && opts.episode) state.episode = opts.episode;
+    state.loaded = false;
+    state.skipTried = {};
+    state.autoSw = { n: 0, last: 0 };
+    state.ads = [];
+    state.adSkips = 0;
+    const ctx = { season: state.season, episode: state.episode };
+    const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
+    let line = lines.find((l) => l.id === lineId);
+    if (!line) line = H.firstUsable(lines, m, ctx) || lines[0];
+    // 只在片源里搜到的片没有网页线路，lines 为空是正常的
+    if (!line && !m.online) { toast('这部片暂时没有可用线路'); return; }
+    const hasWeb = lines.length > 0;
+    state.lineId = line ? line.id : null;
+
+    $('#player').innerHTML = `
+      <div class="p-head">
+        <button class="icon-back" data-act="closePlayer">${ICON.back}</button>
+        <div class="ttl">${esc(m.name)}<div class="sub" id="pSub">${typeName(m)} · ${m.year}${m.type === 'tv' ? ' · 第' + state.season + '季第' + state.episode + '集' : ''}</div></div>
+        <button class="tb-btn" data-act="reload" aria-label="重载"><svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v6h-6"/></svg></button>
+      </div>
+      <div class="p-frame" id="pStage"><iframe id="pframe" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
+      <div class="dp-q hide" id="pQ"></div>
+      <div class="p-status" id="pStatus"><span class="dot"></span><span id="pMsg">正在准备播放…</span>
+        <button class="act" data-act="${hasWeb ? 'nextline' : 'closePlayer'}">${hasWeb ? '换线路' : '返回'}</button></div>
+      <div class="p-body">
+        <div class="sec-h"><h3>直连片源</h3><span class="r">自家播放器 · 有声音 · 能拖进度</span></div>
+        <div class="lines" id="psrc">${MAC.SITES.map((s) => `<button class="line" data-act="src" data-id="${s.id}">
+          <b>${esc(s.name)}</b><div class="sub"><span class="h unknown"></span><span class="q">待解析</span></div></button>`).join('')}</div>
+        ${hasWeb ? `<div class="sec-h"><h3>网页线路</h3><span class="r">第三方播放，手势管不到</span></div>
+        <div class="lines" id="plines">${lines.map((l) => {
+          const st = H.get(l) || 'unknown';
+          return `<button class="line ${l.id === line.id ? 'on' : ''}" data-act="line" data-id="${l.id}">
+            <b>${esc(shortLine(l.label))}</b><div class="sub"><span class="h ${st}"></span>
+            <span class="q">${m.type === 'movie' ? '正片' : '第' + state.episode + '集'}</span></div></button>`;
+        }).join('')}</div>` : ''}
+        <div class="sec-h"><h3>选集</h3><span class="r">${m.type === 'tv' ? '换集后自动重播' : '正片'}</span></div>
+        <div id="peps">${epRow(m)}</div>
+        <div class="p-empty">直连片源音画和进度都正常。画面停在播放键上就点一下。${hasWeb ? '冷门片会自动退到网页线路。' : ''}</div>
+      </div>`;
+    $('#player').classList.add('open');
+    syncLiveBars();
+    // 进来先把上一部片的播放器和状态清干净，否则 startDirect 会以为已经挂好了而直接返回
+    destroyDirect();
+    state.direct = null;
+    state.directTried = {};
+    state.directAll = [];
+    state.webPicked = false;
+    if (opts && opts.src === 'web' && line) loadLine(m, line);
+    else startDirect(m, ctx, lines);
+
+    if (hasWeb) {
+      H.probeAll(lines, m, ctx).then((res) => {
+        $$('#plines .line').forEach((btn) => {
+          const dot = $('.h', btn);
+          if (dot && res[btn.dataset.id]) dot.className = 'h ' + res[btn.dataset.id];
+        });
+      }).catch(() => {});
+    }
+    // 在线片不在片库里，写进历史也点不回来，所以不记
+    if (L.byId(m.key)) S.addHistory(m.key, { season: state.season, episode: state.episode, line: line ? line.id : null });
+  }
+
+  function epRow(m) {
+    if (m.type !== 'tv') return '<div class="eps"><button class="ep on" data-act="pep" data-n="1">正片</button></div>';
+    const n = m.seasons.length ? m.seasons[state.season - 1] || 0 : 0;
+    const list = n ? Array.from({ length: Math.min(n, 60) }, (_, i) => i + 1) : [1];
+    return `<div class="seasons" style="padding:0 16px 8px"><span class="r" style="color:#6a6a76;font-size:11.5px">第 ${state.season} 季</span></div>
+      <div class="eps">${list.map((x) => `<button class="ep ${x === state.episode ? 'on' : ''}" data-act="pep" data-n="${x}">第${x}集</button>`).join('')}</div>`;
+  }
+
+  /* ---------------- 直连播放（苹果CMS m3u8 + hls.js） ---------------- */
+  function setStatus(kind, text, actLabel, actName) {
+    const st = $('#pStatus');
+    const msg = $('#pMsg');
+    if (!st || !msg) return;
+    st.className = 'p-status' + (kind === 'ok' ? ' ok' : kind === 'fail' ? ' fail' : '');
+    msg.textContent = text;
+    const act = $('.act', st);
+    if (act) { act.textContent = actLabel || '换线路'; act.dataset.act = actName || 'nextline'; }
+  }
+
+  function destroyDirect() {
+    if (state.hls) { try { state.hls.destroy(); } catch (e) { /* */ } state.hls = null; }
+    const v = $('#pVideo');
+    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* */ } v.remove(); }
+    const wrap = $('#pWrap');
+    if (wrap) wrap.remove();
+    $$('.dp-kick').forEach((b) => b.remove());
+  }
+
+  function hideFrame() {
+    const f = $('#pframe');
+    if (!f) return;
+    f.src = 'about:blank';
+    f.classList.add('hide');
+  }
+
+  function showFrame() {
+    const f = $('#pframe');
+    if (f) f.classList.remove('hide');
+  }
+
+  function chipState(siteId) {
+    if (state.direct && state.direct.site.id === siteId) return 'ok';
+    if ((state.directAll || []).some((r) => r.site.id === siteId)) return 'ok';
+    if (state.directTried[siteId]) return 'missing';
+    return 'unknown';
+  }
+
+  function renderSrcChips() {
+    const box = $('#psrc');
+    if (!box) return;
+    const cur = state.direct ? state.direct.site.id : null;
+    box.innerHTML = MAC.SITES.map((s) => {
+      const hit = (state.directAll || []).find((r) => r.site.id === s.id);
+      const miss = !hit && state.directTried[s.id];
+      return `<button class="line ${s.id === cur ? 'on' : ''}" data-act="src" data-id="${s.id}">
+        <b>${esc(s.name)}</b><div class="sub"><span class="h ${chipState(s.id)}"></span>
+        <span class="q">${hit ? esc(String(hit.label || '直连').slice(0, 7)) : miss ? '无匹配' : '待解析'}</span></div></button>`;
+    }).join('') + `<button class="line" data-act="webfirst"><b>网页线路</b>
+      <div class="sub"><span class="h unknown"></span><span class="q">兜底</span></div></button>`;
+  }
+
+  async function startDirect(m, ctx, lines) {
+    state.directPending = true;
+    renderSrcChips();
+    const web = lines && lines.length;
+    setStatus('', '正在解析直连片源（' + MAC.SITES.map((s) => s.name).join(' / ') + '）…',
+      web ? '改用网页线路' : '关闭', web ? 'webfirst' : 'closePlayer');
+    clearTimeout(state.directTimer);
+    // 直连解析最多等 3 秒，超时先用网页线路顶上，谁先出来先用谁
+    state.directTimer = setTimeout(() => {
+      if (!state.directPending || state.direct || state.loaded) return;
+      if (state.m !== m) return;
+      const line = H.firstUsable(lines, m, ctx) || lines[0];
+      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line); }
+    }, 3000);
+    try {
+      let res = null;
+      if (state.directSite) res = await MAC.resolveOn(state.directSite, m, ctx).catch(() => null);
+      if (!res) {
+        const all = await MAC.resolve(m, ctx);
+        if (all) { state.directAll = all.all.slice(); res = all.primary; }
+      }
+      state.directPending = false;
+      clearTimeout(state.directTimer);
+      if (!res) throw new Error('no direct source');
+      if (state.m !== m || state.episode !== ctx.episode) return;
+      if (!(state.directAll || []).some((r) => r.site.id === res.site.id)) state.directAll.push(res);
+      if (state.direct) return;
+      renderSrcChips();
+      if (state.webPicked) { toast('有直连片源，点「' + res.site.name + '」换成自有播放器'); return; }
+      mountDirect(m, res, ctx);
+    } catch (e) {
+      state.directPending = false;
+      clearTimeout(state.directTimer);
+      if (state.m !== m) return;
+      MAC.SITES.forEach((s) => { state.directTried[s.id] = true; });
+      state.direct = null;
+      renderSrcChips();
+      if (!state.loaded) {
+        const line = H.firstUsable(lines, m, ctx) || (lines || [])[0];
+        if (line) { setStatus('fail', '直连没匹配到，转到网页线路…'); loadLine(m, line); }
+        else if (m.online) setStatus('fail', '这一家没拿到，点上面另一家片源试试');
+        else setStatus('fail', '这部片暂时没有可用线路');
+      }
+    }
+  }
+
+  // 采集站的贴片广告是这样塞进来的：正片分片中间插一段 5–60 秒、两侧各有
+  // #EXT-X-DISCONTINUITY 的内容（实测《狂飙》非凡源：5:56 和 28:17 各一段 20 秒左右）。
+  // hls 解析后每个分片都带 cc（连续计数），cc 一变就是 discontinuity，
+  // 所以按 cc 分组、只看「不长不短」的组，比按路径/域名猜准得多。
+  function adWindows(details) {
+    const frags = (details && details.fragments) || [];
+    if (frags.length < 8) return [];
+    const groups = [];
+    frags.forEach((f) => {
+      const cc = typeof f.cc === 'number' ? f.cc : 0;
+      if (!groups.length || groups[groups.length - 1].cc !== cc) {
+        groups.push({ cc: cc, start: f.start, dur: 0 });
+      }
+      groups[groups.length - 1].dur += Number(f.duration) || 0;
+    });
+    if (groups.length < 2) return [];
+    const total = groups.reduce((a, g) => a + g.dur, 0);
+    if (total < 300) return [];
+    const ads = [];
+    groups.forEach((g, i) => {
+      if (g.dur < 5 || g.dur > 60) return;
+      // 中间的短段必判；第一段只有当后面还有很长的正片时才判（前置广告）
+      if (i === 0 && groups[1] && groups[1].dur < 240) return;
+      ads.push({ start: g.start, end: g.start + g.dur });
+    });
+    return ads;
+  }
+
+  function buildQuality(m, res, ctx) {
+    const box = $('#pQ');
+    if (!box) return;
+    const hls = state.hls;
+    const levels = hls && hls.levels ? hls.levels : [];
+    if (levels.length < 2) { box.classList.add('hide'); return; }
+    box.classList.remove('hide');
+    box.innerHTML = `<button data-act="q" data-l="-1" class="on">自动</button>` +
+      levels.map((lv, i) => `<button data-act="q" data-l="${i}">${lv.height ? lv.height + 'P' : Math.round(lv.bitrate / 1000) + 'k'}</button>`).join('');
+    state.qLevels = levels.length;
+  }
+
+  const ICO_PAUSE = '<svg viewBox="0 0 24 24"><path d="M8 5h3.2v14H8zM13 5h3.2v14H13z"/></svg>';
+  const ICO_FULL = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.1"><path d="M4 9.5V4h5.5M20 14.5V20h-5.5M20 9.5V4h-5.5M4 14.5V20h5.5"/></svg>';
+
+  const fmtT = (x) => {
+    const t = Math.max(0, Math.floor(Number(x) || 0));
+    const h = Math.floor(t / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const ss = String(t % 60).padStart(2, '0');
+    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + ss;
+  };
+
+  // 全屏 = 让壳子锁横屏；再点一下回竖屏
+  function toggleLandscape() {
+    const land = window.innerWidth > window.innerHeight;
+    const n = window.LiteFlixNative;
+    if (!n || !n.setOrientation) return;
+    try {
+      n.setOrientation(land ? 'portrait' : 'landscape');
+      state.forcedLand = !land;
+    } catch (e) { /* */ }
+  }
+
+
+  /* ---------------- 画面比例 ---------------- */
+  const RATIOS = [['contain', '自适应'], ['cover', '铺满'], ['fill', '拉伸'], ['16x9', '16:9'], ['4x3', '4:3']];
+  const K_RATIO = 'liteflix-ratio';
+  function getRatio() { try { return localStorage.getItem(K_RATIO) || 'contain'; } catch (e) { return 'contain'; } }
+  function applyRatio(v) {
+    if (!v) return;
+    v.classList.remove('ratio-contain', 'ratio-cover', 'ratio-fill', 'ratio-16x9', 'ratio-4x3');
+    v.classList.add('ratio-' + getRatio());
+  }
+  function setRatio(v, m) {
+    try { localStorage.setItem(K_RATIO, m); } catch (e) { /* */ }
+    applyRatio(v);
+  }
+
+  /* ---------------- 字幕 ---------------- */
+  const K_SUB = 'liteflix-sub-pref';
+  const SUBS = {
+    cues: [], delay: 0, size: 'm', pos: 'bottom', label: '', el: null, video: null, idx: 0,
+    prefs() {
+      try { return JSON.parse(localStorage.getItem(K_SUB) || '{}') || {}; } catch (e) { return {}; }
+    },
+    savePrefs() {
+      try { localStorage.setItem(K_SUB, JSON.stringify({ delay: this.delay, size: this.size, pos: this.pos })); } catch (e) { /* */ }
+    },
+    init() {
+      const p = this.prefs();
+      this.delay = Number(p.delay) || 0;
+      this.size = p.size || 'm';
+      this.pos = p.pos || 'bottom';
+    }
+  };
+
+  function encQ(x) { return encodeURIComponent(String(x || '').replace(/\s+/g, ' ').trim()).replace(/%20/g, '+'); }
+
+  // 壳子代发（浏览器直连字幕站会被 CORS 挡）
+  function bridgeGet(url) {
+    const n = window.LiteFlixNative;
+    if (!n || !n.httpGetText) return '!需要 2.6.0 以上的 App';
+    try { return String(n.httpGetText(url) || ''); } catch (e) { return '!' + e.message; }
+  }
+
+  function tsec(h, m, s, ms) {
+    return Number(h) * 3600 + Number(m) * 60 + Number(s) + Number('0.' + (ms || 0));
+  }
+
+  // SRT / VTT → cues
+  function parseSrt(text) {
+    const out = [];
+    const src = String(text).replace(/\r/g, '').replace(/^\uFEFF/, '');
+    const re = /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})[^\n]*\n([\s\S]*?)(?=\n{2,}|\n*$)/g;
+    let m;
+    while ((m = re.exec(src))) {
+      const body = m[9].replace(/<[^>]+>/g, '').trim();
+      if (!body) continue;
+      out.push({
+        s: tsec(m[1], m[2], m[3], m[4]),
+        e: tsec(m[5], m[6], m[7], m[8]),
+        t: body
+      });
+    }
+    return out.sort((a, b) => a.s - b.s);
+  }
+
+  // ASS / SSA → cues（去掉样式标签，保留文字和换行）
+  function parseAss(text) {
+    const out = [];
+    String(text).replace(/\r/g, '').split('\n').forEach((line) => {
+      if (!/^Dialogue:/i.test(line)) return;
+      const f = line.slice(9).split(',');
+      if (f.length < 10) return;
+      const tm = /(\d+):(\d{2}):(\d{2})[.:](\d{1,3})/;
+      const a = tm.exec(f[1] || '');
+      const b = tm.exec(f[2] || '');
+      if (!a || !b) return;
+      let body = f.slice(9).join(',');
+      body = body.replace(/\{[^}]*\}/g, '').replace(/\\N/gi, '\n').replace(/\\h/gi, ' ').trim();
+      if (!body) return;
+      out.push({ s: tsec(a[1], a[2], a[3], a[4]), e: tsec(b[1], b[2], b[3], b[4]), t: body });
+    });
+    return out.sort((a, b) => a.s - b.s);
+  }
+
+  function parseSubs(text) {
+    const s = String(text || '');
+    if (/\[Script Info\]/i.test(s) || /^Dialogue:/im.test(s)) return parseAss(s);
+    return parseSrt(s);
+  }
+
+  function subBox(wrap) {
+    let el = $('.dp-sub', wrap);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'dp-sub hide';
+      wrap.appendChild(el);
+    }
+    SUBS.el = el;
+    return el;
+  }
+
+  function paintSubPrefs() {
+    const el = SUBS.el;
+    if (!el) return;
+    el.classList.toggle('top', SUBS.pos === 'top');
+    el.classList.remove('s', 'l');
+    if (SUBS.size === 's') el.classList.add('s');
+    if (SUBS.size === 'l') el.classList.add('l');
+  }
+
+  function subsTick() {
+    const v = SUBS.video;
+    const el = SUBS.el;
+    if (!v || !el) return;
+    if (!SUBS.cues.length) { el.classList.add('hide'); return; }
+    const t = v.currentTime - SUBS.delay;
+    let hit = null;
+    const cs = SUBS.cues;
+    // 从上次位置附近找，正常播放基本一步到位；跳进度就退回二分
+    let i = Math.min(SUBS.idx, cs.length - 1);
+    if (cs[i] && t >= cs[i].s && t <= cs[i].e) hit = cs[i];
+    else if (cs[i + 1] && t >= cs[i + 1].s && t <= cs[i + 1].e) hit = cs[i + 1];
+    else {
+      let lo = 0, hi = cs.length - 1, at = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (cs[mid].e < t) lo = mid + 1;
+        else { at = mid; hi = mid - 1; }
+      }
+      if (at >= 0 && cs[at].s <= t && cs[at].e >= t) hit = cs[at];
+      SUBS.idx = at > 0 ? at : 0;
+    }
+    if (hit) {
+      if (el.textContent !== hit.t) el.textContent = hit.t;
+      el.classList.remove('hide');
+    } else {
+      el.classList.add('hide');
+    }
+  }
+
+  function subsAttach(wrap, v) {
+    SUBS.video = v;
+    const el = subBox(wrap);
+    paintSubPrefs();
+    if (!v.__subBound) {
+      v.__subBound = true;
+      v.addEventListener('timeupdate', subsTick);
+      v.addEventListener('seeked', subsTick);
+    }
+    subsTick();
+  }
+
+  function subsUse(text, label, wrap, v) {
+    const cues = parseSubs(text);
+    if (!cues.length) { toast('这个字幕解析不出来（只支持 srt / vtt / ass）'); return false; }
+    SUBS.cues = cues;
+    SUBS.idx = 0;
+    SUBS.label = label || '';
+    subsAttach(wrap, v);
+    toast('字幕已加载：' + cues.length + ' 条');
+    return true;
+  }
+
+  function subsClear(wrap) {
+    SUBS.cues = [];
+    SUBS.label = '';
+    if (SUBS.el) { SUBS.el.textContent = ''; SUBS.el.classList.add('hide'); }
+  }
+
+  // 老 REST 接口只认单语言，写 chi,cht 会 400
+  function subSearchUrl(m, imdb) {
+    let u = imdb
+      ? 'https://rest.opensubtitles.org/search/imdbid-' + imdb
+      : 'https://rest.opensubtitles.org/search/query-' + encQ((m && (m.ename || m.name)) || '');
+    u += '/sublanguageid-chi';
+    if (m && m.type === 'tv') u += '/season-' + state.season + '/episode-' + state.episode;
+    return u;
+  }
+
+  // 中文片名在 IMDb 里能查到 tt 号（奥德赛 → tt33764258），有号比按名字搜准得多
+  function imdbHit(m) {
+    const q = String((m && (m.ename || m.name)) || '').trim();
+    if (!q) return null;
+    const raw = bridgeGet('https://v3.sg.media-imdb.com/suggestion/x/' + encodeURIComponent(q) + '.json?includeVideos=0');
+    if (raw.charAt(0) === '!') return null;
+    let d = null;
+    try { d = JSON.parse(raw); } catch (e) { return null; }
+    let list = (d && d.d) || [];
+    if (!Array.isArray(list) || !list.length) return null;
+    list = list.filter((x) => /^(feature|tv series|tv mini-series|tv movie)$/i.test(String(x.q || '')));
+    if (!list.length) return null;
+    const yr = Number(String((m && m.year) || '').slice(0, 4)) || 0;
+    let best = null;
+    if (yr) best = list.find((x) => Math.abs((Number(x.y) || 0) - yr) <= 1) || null;
+    if (!best) best = list[0];
+    const id = String((best && best.id) || '');
+    if (!/^tt\d+$/.test(id)) return null;
+    return { id: id.slice(2), title: String(best.l || '') };
+  }
+
+  // 片源直链里一般就是发布名，拿它跟字幕文件名对词，能把同名的山寨片排掉
+  const URL_STOP = {};
+  ('the and for www com m3u8 mp4 hd fhd uhd 1080 720 2160 x264 x265 h264 h265 aac ac3 ddp web dl ' +
+   'bluray hdrip cam ts mkv srt chs cht zh cn site api hls index list').split(' ').forEach((t) => { URL_STOP[t] = 1; });
+
+  function urlTokens() {
+    const u = String((state.direct && state.direct.url) || '');
+    let base = u.split('?')[0].split('/').pop() || '';
+    try { base = decodeURIComponent(base); } catch (e) { /* 保持原样 */ }
+    return base.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3 && !URL_STOP[t]);
+  }
+
+  // 排序：先看跟直链发布名对不对得上，再看跟 IMDb 片名像不像（山寨片会多几个词），最后才是下载量
+  function rankSubs(list, title) {
+    const toks = urlTokens();
+    const tw = String(title || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    return list
+      .filter((x) => x && x.SubDownloadLink && !/zip/i.test(String(x.SubFormat || '')))
+      .map((x) => {
+        const hay = ((x.SubFileName || '') + ' ' + (x.MovieReleaseName || '') + ' ' + (x.MovieName || '')).toLowerCase();
+        const words = hay.split(/[^a-z0-9]+/).filter(Boolean);
+        let hit = 0;
+        toks.forEach((t) => { if (hay.indexOf(t) >= 0) hit++; });
+        let tscore = 0;
+        if (tw.length) {
+          const have = tw.filter((w) => hay.indexOf(w) >= 0).length;
+          const extra = words.filter((w) => w.length > 2 && !/^\d+$/.test(w) && tw.indexOf(w) < 0 && !URL_STOP[w]).length;
+          tscore = have - extra * 0.35;
+        }
+        return { x, hit, tscore, dl: Number(x.SubDownloadsCnt) || 0 };
+      })
+      .sort((a, b) => b.hit - a.hit || b.tscore - a.tscore || b.dl - a.dl);
+  }
+
+  const K_SUB_AUTO = 'liteflix-sub-auto';
+
+  // 打开直连片源就自动配一条；查不到 IMDb 号就不猜（中文名丢给字幕站只会搜出乱七八糟的）
+  function autoSubs(wrap, v) {
+    let on = '1';
+    try { on = localStorage.getItem(K_SUB_AUTO) || '1'; } catch (e) { /* */ }
+    if (on === '0' || SUBS.cues.length) return;
+    const m = state.m;
+    if (!m || !m.name) return;
+    setTimeout(() => {
+      if (!document.body.contains(v) || SUBS.cues.length) return;
+      if (!state.m || state.m.key !== m.key) return;
+      const imdb = imdbHit(m);
+      if (!imdb) return;
+      const raw = bridgeGet(subSearchUrl(m, imdb.id));
+      if (raw.charAt(0) === '!') return;
+      let arr = [];
+      try { const j = JSON.parse(raw); arr = Array.isArray(j) ? j : []; } catch (e) { return; }
+      if (!arr.length) return;
+      const best = rankSubs(arr, imdb.title)[0];
+      if (!best) return;
+      const txt = bridgeGet(best.x.SubDownloadLink);
+      if (txt.charAt(0) === '!') return;
+      const nm = String(best.x.SubFileName || '').replace(/\.(srt|ass|vtt|ssa|zip)$/i, '');
+      subsUse(txt, nm, wrap, v);
+    }, 1400);
+  }
+
+  function sheetEl(wrap) {
+    let s = $('.dp-sheet', wrap);
+    if (!s) { s = document.createElement('div'); s.className = 'dp-sheet'; wrap.appendChild(s); }
+    return s;
+  }
+  function closeSheets(wrap) { $$('.dp-sheet', wrap).forEach((s) => s.classList.remove('on')); }
+
+  function showRatioSheet(wrap, v) {
+    const s = sheetEl(wrap);
+    s.innerHTML = '<h4>画面比例</h4><div class="row">' + RATIOS.map(([k, label]) =>
+      `<button type="button" data-r="${k}" class="${getRatio() === k ? 'on' : ''}">${label}</button>`).join('') + '</div>';
+    s.classList.add('on');
+    s.onclick = (e) => {
+      e.stopPropagation();
+      const b = e.target.closest('button[data-r]');
+      if (!b) return;
+      setRatio(v, b.dataset.r);
+      closeSheets(wrap);
+      toast('画面比例：' + b.textContent);
+    };
+  }
+
+  function showSubSheet(wrap, v) {
+    const s = sheetEl(wrap);
+    const row = (k, label, on) => `<button type="button" data-s="${k}" class="${on ? 'on' : ''}">${label}</button>`;
+    s.innerHTML = `<h4>字幕${SUBS.label ? '：' + esc(SUBS.label) : ''}</h4>
+      <div class="row">
+        ${row('find', '搜索中文字幕', !SUBS.cues.length)}
+        ${row('url', '粘贴字幕链接', false)}
+        ${row('off', '关闭字幕', !SUBS.cues.length)}
+      </div>
+      <div class="row">${row('size-s', '小字', SUBS.size === 's')}${row('size-m', '中字', SUBS.size === 'm')}${row('size-l', '大字', SUBS.size === 'l')}</div>
+      <div class="row">${row('pos', SUBS.pos === 'bottom' ? '字幕在下' : '字幕在上', false)}
+        ${row('d-', '延后 0.5s', false)}${row('d+', '提前 0.5s', false)}${row('d0', '延时归零', false)}</div>
+      <div id="subList" class="row" style="display:block"></div>`;
+    s.classList.add('on');
+
+    s.onclick = (e) => {
+      e.stopPropagation();
+      const b = e.target.closest('button[data-s], button[data-sub]');
+      if (!b) return;
+      if (b.dataset.sub) {                       // 选中的字幕条目
+        const list = $('#subList', s);
+        list.innerHTML = '<div class="sub-item"><span>正在加载字幕…</span></div>';
+        setTimeout(() => {
+          const txt = bridgeGet(b.dataset.sub);
+          if (txt.charAt(0) === '!') { list.innerHTML = '<div class="sub-item"><span>加载失败：' + esc(txt.slice(1)) + '</span></div>'; return; }
+          const nm = b.dataset.nm || '';
+          if (subsUse(txt, nm, wrap, v)) {
+            closeSheets(wrap);
+          } else {
+            list.innerHTML = '<div class="sub-item"><span>这个字幕格式解析不出来</span></div>';
+          }
+        }, 30);
+        return;
+      }
+      const k = b.dataset.s;
+      if (k === 'find') {
+        try { localStorage.setItem(K_SUB_AUTO, '1'); } catch (e) { /* */ }
+        const list = $('#subList', s);
+        list.innerHTML = '<div class="sub-item"><span>正在搜索「' + esc((state.m && state.m.name) || '') + '」…</span></div>';
+        setTimeout(() => {
+          const ih = imdbHit(state.m);
+          const raw = bridgeGet(subSearchUrl(state.m, ih && ih.id));
+          if (raw.charAt(0) === '!') { list.innerHTML = '<div class="sub-item"><span>搜索失败：' + esc(raw.slice(1)) + '</span></div>'; return; }
+          let arr = [];
+          try { arr = JSON.parse(raw) || []; } catch (e) { arr = []; }
+          if (!Array.isArray(arr) || !arr.length) {
+            list.innerHTML = '<div class="sub-item"><span>没搜到中文字幕，可以点「粘贴字幕链接」自己找一条</span></div>';
+            return;
+          }
+          arr = rankSubs(arr, ih && ih.title).slice(0, 6).map((r) => r.x);
+          list.innerHTML = arr.map((x) => {
+            const nm = String(x.SubFileName || '').replace(/\.(srt|ass|vtt|ssa|zip)$/i, '');
+            const dl = Number(x.SubDownloadsCnt) || 0;
+            return `<button type="button" class="sub-item" data-sub="${esc(x.SubDownloadLink)}" data-nm="${esc(nm)}">
+              <b>${esc(nm.slice(0, 46))}</b><span>${esc(x.LanguageName || '中文')} · 下载 ${dl} 次 · ${x.SubFormat || 'srt'}</span></button>`;
+          }).join('');
+        }, 30);
+        return;
+      }
+      if (k === 'url') {
+        const u = prompt('粘贴字幕直链（.srt / .vtt / .ass）');
+        if (!u) return;
+        const txt = bridgeGet(u.trim());
+        if (txt.charAt(0) === '!') { toast('加载失败：' + txt.slice(1)); return; }
+        if (subsUse(txt, '外部字幕', wrap, v)) closeSheets(wrap);
+        return;
+      }
+      if (k === 'off') {
+        subsClear(wrap);
+        try { localStorage.setItem(K_SUB_AUTO, '0'); } catch (e) { /* */ }
+        closeSheets(wrap);
+        toast('已关闭字幕，本片不再自动配');
+        return;
+      }
+      if (k === 'size-s' || k === 'size-m' || k === 'size-l') {
+        SUBS.size = k.slice(-1);
+      } else if (k === 'pos') {
+        SUBS.pos = SUBS.pos === 'bottom' ? 'top' : 'bottom';
+      } else if (k === 'd-') {
+        SUBS.delay += 0.5;
+      } else if (k === 'd+') {
+        SUBS.delay -= 0.5;
+      } else if (k === 'd0') {
+        SUBS.delay = 0;
+      }
+      SUBS.savePrefs();
+      paintSubPrefs();
+      subsTick();
+      toast('字幕延时 ' + (SUBS.delay > 0 ? '延后 ' : SUBS.delay < 0 ? '提前 ' : '') + Math.abs(SUBS.delay) + 's');
+    };
+  }
+
+  SUBS.init();
+
+  // 自己的播放条：播放/暂停 + 进度 + 时间 + 全屏；点画面任意位置也能暂停/继续
+  function mountControls(wrap, v) {
+    const bar = document.createElement('div');
+    bar.className = 'dp-bar';
+    bar.innerHTML = `<button class="dp-pp" type="button" aria-label="播放/暂停">${ICON.play}</button>
+      <span class="dp-t dp-cur">0:00</span>
+      <div class="dp-track" role="slider" aria-label="播放进度">
+        <div class="dp-buf"></div><div class="dp-played"></div><div class="dp-knob"></div>
+      </div>
+      <span class="dp-t dp-dur">--:--</span>
+      <button class="dp-txt" type="button" data-ext="ratio" aria-label="画面比例">比例</button>
+      <button class="dp-txt" type="button" data-ext="sub" aria-label="字幕">字幕</button>
+      <button class="dp-fs" type="button" aria-label="全屏">${ICO_FULL}</button>`;
+    wrap.appendChild(bar);
+    applyRatio(v);
+    const bxR = $('.dp-txt[data-ext="ratio"]', bar);
+    const bxS = $('.dp-txt[data-ext="sub"]', bar);
+    if (bxR) bxR.onclick = (e) => { e.stopPropagation(); showRatioSheet(wrap, v); };
+    if (bxS) bxS.onclick = (e) => { e.stopPropagation(); showSubSheet(wrap, v); };
+    if (wrap.id === 'pWrap') autoSubs(wrap, v);
+
+    // 缓存卡住时的转圈，和左右滑动调进度的提示
+    const spin = document.createElement('div');
+    spin.className = 'dp-spin';
+    spin.innerHTML = '<i></i>';
+    wrap.appendChild(spin);
+    const hud = document.createElement('div');
+    hud.className = 'dp-hud';
+    wrap.appendChild(hud);
+
+    const pp = $('.dp-pp', bar);
+    const track = $('.dp-track', bar);
+    const buf = $('.dp-buf', bar);
+    const played = $('.dp-played', bar);
+    const knob = $('.dp-knob', bar);
+    const cur = $('.dp-cur', bar);
+    const dur = $('.dp-dur', bar);
+    let spinTimer = null;
+
+    const durOf = () => Number(v.duration) || 0;
+    // 已缓存到哪：取覆盖当前播放位置的那一段的结尾
+    const bufEnd = () => {
+      try {
+        const b = v.buffered;
+        if (!b || !b.length) return 0;
+        let end = 0;
+        for (let i = 0; i < b.length; i++) {
+          if (b.start(i) <= v.currentTime + 0.4) end = Math.max(end, b.end(i));
+        }
+        return end || b.end(b.length - 1);
+      } catch (e) { return 0; }
+    };
+    const paint = () => {
+      const d = durOf();
+      const p = d ? Math.min(1, Math.max(0, v.currentTime / d)) : 0;
+      played.style.width = (p * 100) + '%';
+      knob.style.left = (p * 100) + '%';
+      buf.style.width = ((d ? Math.min(1, bufEnd() / d) : 0) * 100) + '%';
+      cur.textContent = fmtT(v.currentTime);
+      dur.textContent = d ? fmtT(d) : '--:--';
+    };
+
+    const showSpin = () => {
+      if (spinTimer) return;
+      spinTimer = setTimeout(() => spin.classList.add('on'), 320);
+    };
+    const hideSpin = () => {
+      clearTimeout(spinTimer);
+      spinTimer = null;
+      spin.classList.remove('on');
+    };
+
+    const syncPP = () => {
+      pp.innerHTML = v.paused ? ICON.play : ICO_PAUSE;
+      const msg = $('#pMsg');
+      if (msg) msg.textContent = v.paused
+        ? msg.textContent.replace('播放中', '已暂停')
+        : msg.textContent.replace('已暂停', '播放中');
+    };
+
+    // 点进度条任意位置跳转
+    const seekAt = (clientX) => {
+      const r = track.getBoundingClientRect();
+      const d = durOf();
+      const ratio = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+      if (d) v.currentTime = ratio * d;
+      return ratio;
+    };
+    let scrub = false;
+    track.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      scrub = true;
+      try { track.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+      seekAt(e.clientX);
+      paint();
+      e.stopPropagation();
+    });
+    track.addEventListener('pointermove', (e) => {
+      if (!scrub) return;
+      seekAt(e.clientX);
+      paint();
+      e.stopPropagation();
+    });
+    const endScrub = (e) => {
+      if (!scrub) return;
+      scrub = false;
+      seekAt(e.clientX);
+      paint();
+    };
+    track.addEventListener('pointerup', endScrub);
+    track.addEventListener('pointercancel', () => { scrub = false; });
+
+    // 画面手势：左右滑=快进快退，竖着滑左半屏=亮度、右半屏=音量，轻点=暂停/继续
+    const nat = window.LiteFlixNative;
+    const volNow = () => {
+      if (nat && nat.getVolume) { try { const n = nat.getVolume(); if (n >= 0) return n; } catch (e) { /* 老壳子 */ } }
+      return Math.round((Number(v.volume) || 0) * 100);
+    };
+    const volSet = (pct) => {
+      const p = Math.max(0, Math.min(100, Math.round(pct)));
+      if (nat && nat.setVolume) { try { nat.setVolume(p); } catch (e) { /* */ } }
+      try { v.volume = p / 100; } catch (e) { /* */ }
+      return p;
+    };
+    const brNow = () => {
+      if (nat && nat.getBrightness) { try { const n = nat.getBrightness(); if (n >= 0) return n; } catch (e) { /* 老壳子 */ } }
+      return 50;
+    };
+    const brSet = (pct) => {
+      const p = Math.max(1, Math.min(100, Math.round(pct)));
+      if (nat && nat.setBrightness) { try { nat.setBrightness(p); } catch (e) { /* */ } }
+      return p;
+    };
+    let sw = null;
+    wrap.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.dp-bar') || e.target.closest('.dp-kick')) return;
+      if (e.target.closest('.dp-sheet')) return;      // 面板上的操作不算手势
+      if (e.button !== undefined && e.button !== 0) return;
+      sw = {
+        x: e.clientX, y: e.clientY, axis: '',
+        side: e.clientX < wrap.clientWidth / 2 ? 'l' : 'r',
+        t0: Number(v.currentTime) || 0, to: 0,
+        vol0: volNow(), vol: volNow(),
+        br0: brNow(), br: brNow()
+      };
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if (!sw) return;
+      const dx = e.clientX - sw.x;
+      const dy = e.clientY - sw.y;
+      if (!sw.axis) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        sw.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+      }
+      const w = Math.max(320, wrap.clientWidth);
+      const h = Math.max(240, wrap.clientHeight);
+      if (sw.axis === 'x') {
+        const d = durOf();
+        if (!d) return;
+        sw.to = Math.max(0, Math.min(d - 0.5, sw.t0 + (dx / w) * 90));
+        const diff = sw.to - sw.t0;
+        hud.textContent = (diff >= 0 ? '快进 +' : '快退 -') + fmtT(Math.abs(diff)) + '  →  ' + fmtT(sw.to);
+        hud.classList.add('on');
+        played.style.width = (sw.to / d * 100) + '%';
+        knob.style.left = (sw.to / d * 100) + '%';
+        cur.textContent = fmtT(sw.to);
+      } else {
+        if (sw.side === 'l') {
+          sw.br = brSet(sw.br0 - (dy / h) * 100);
+          hud.textContent = '亮度 ' + sw.br + '%';
+        } else {
+          sw.vol = volSet(sw.vol0 - (dy / h) * 100);
+          hud.textContent = '音量 ' + sw.vol + '%';
+        }
+        hud.classList.add('on');
+      }
+    });
+    const endSwipe = () => {
+      if (!sw) return;
+      const axis = sw.axis;
+      const to = sw.to;
+      sw = null;
+      hud.classList.remove('on');
+      if (axis === 'x') {
+        if (Number.isFinite(to) && to > 0) v.currentTime = to;
+      } else if (!axis) {
+        // 有面板开着时，点画面只收面板，不顺手暂停（用户 2026-12-14 提）
+        if ($('.dp-sheet.on', wrap)) { closeSheets(wrap); sw = null; hud.classList.remove('on'); return; }
+        if (v.paused) v.play().catch(() => {}); else v.pause();
+      }
+      paint();
+    };
+    wrap.addEventListener('pointerup', endSwipe);
+    wrap.addEventListener('pointercancel', () => { sw = null; hud.classList.remove('on'); });
+
+    pp.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (v.paused) v.play().catch(() => {}); else v.pause();
+    });
+    $('.dp-fs', bar).addEventListener('click', (e) => { e.stopPropagation(); toggleLandscape(); });
+
+    v.addEventListener('play', syncPP);
+    v.addEventListener('pause', syncPP);
+    v.addEventListener('playing', () => { hideSpin(); syncPP(); syncLiveBars(); });
+    v.addEventListener('pause', () => syncLiveBars());
+    v.addEventListener('canplay', hideSpin);
+    v.addEventListener('waiting', showSpin);
+    v.addEventListener('stalled', showSpin);
+    v.addEventListener('seeking', showSpin);
+    v.addEventListener('seeked', () => { paint(); if (v.readyState >= 3) hideSpin(); });
+    v.addEventListener('timeupdate', () => { paint(); if (v.readyState >= 3) hideSpin(); });
+    v.addEventListener('progress', paint);
+    v.addEventListener('loadedmetadata', paint);
+    v.addEventListener('durationchange', paint);
+    v.addEventListener('ended', syncPP);
+    syncPP();
+    paint();
+  }
+
+  function mountDirect(m, res, ctx, seekTo) {
+    state.direct = res;
+    state.directSite = res.site.id;
+    clearTimeout(state.playTimer);
+    hideFrame();
+    destroyDirect();
+
+    const stage = $('#pStage');
+    if (!stage) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'dp-wrap';
+    wrap.id = 'pWrap';
+    const v = document.createElement('video');
+    v.id = 'pVideo';
+    v.className = 'dp-video';
+    v.playsInline = true;
+    v.controls = false;
+    v.autoplay = true;
+    v.preload = 'auto';
+    v.setAttribute('aria-label', '直连播放器');
+    wrap.appendChild(v);
+    stage.appendChild(wrap);
+    // 播放器可能在页面下方，先把它滚到视野中间，否则手势和画面都在屏幕外
+    try { stage.scrollIntoView({ block: 'center' }); } catch (e) { /* */ }
+    mountControls(wrap, v);
+
+    renderSrcChips();
+    const who = res.site.name + ' · ' + String(res.label || 'm3u8');
+    setStatus('', '直连 ' + who + ' 加载中…', '缓存本集', 'saveOffline');
+
+    const ok = () => {
+      setStatus('ok', '直连 ' + who + ' 播放中（自有播放器）', '缓存本集', 'saveOffline');
+      const p = $('#pQ');
+      if (p) p.classList.remove('hide');
+    };
+
+    // 有些机器/切源后会拦住自动播放，给一个点一下就能起的遮罩，别让画面干停着
+    let overlay = null;
+    const removeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } };
+    const showOverlay = () => {
+      if (overlay || !document.body.contains(v)) return;
+      overlay = document.createElement('button');
+      overlay.className = 'dp-kick';
+      overlay.type = 'button';
+      overlay.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>点一下开始播放</span>';
+      overlay.onclick = () => { removeOverlay(); v.play().catch(() => {}); };
+      wrap.appendChild(overlay);
+      setStatus('', '直连 ' + who + '：点一下画面中间的播放键', '缓存本集', 'saveOffline');
+    };
+    const nudge = () => {
+      if (!document.body.contains(v) || !v.paused) return;
+      v.play().then(removeOverlay).catch(showOverlay);
+    };
+    v.addEventListener('loadeddata', nudge);
+    v.addEventListener('playing', () => { removeOverlay(); ok(); });
+    setTimeout(() => { if (v.paused) nudge(); }, 2500);
+
+    // 缓冲监测：短时间反复缓冲，或一次缓冲超 8 秒，就自动换一家更稳的源
+    const bornAt = Date.now();
+    let stalls = 0;
+    let stallStart = 0;
+    let stallAcc = 0;
+    let stallTimer = null;
+    let swFired = false;
+    const swOnce = () => {
+      if (swFired) return;
+      if (!state.m || state.m.key !== m.key) return;
+      // 片子还没真正播起来就别换（起播慢交给 hls 报错走 nextDirect），否则会拿 0 秒进度去换源
+      if (v.currentTime < 8) return;
+      swFired = true;
+      stallSwitch(m, res, ctx, Number(v.currentTime) || 0);
+    };
+    const beginStall = () => {
+      if (!stallStart) stallStart = Date.now();
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => { if (v.readyState < 3) swOnce(); }, 8000);
+    };
+    const endStall = () => {
+      if (stallStart) { stallAcc += Date.now() - stallStart; stallStart = 0; }
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    };
+    v.addEventListener('waiting', () => { if (v.currentTime > 0.5) stalls++; beginStall(); });
+    v.addEventListener('stalled', beginStall);
+    v.addEventListener('playing', () => {
+      endStall();
+      const young = Date.now() - bornAt < 180000;
+      if (young && stalls >= 3 && stallAcc > 6000) swOnce();
+    });
+    // 换源时把进度带过去，别让用户从头看。hls 起播会把 currentTime 抹回 0，
+    // 所以不能只 seek 一次，要在几次事件里一直怼到它真到位为止。
+    let seekTries = 0;
+    let seekTimer = null;
+    const doSeek = () => {
+      if (!(seekTo > 0) || !document.body.contains(v) || seekTries >= 3) return;
+      if (v.readyState < 3 || !(v.duration > 1)) return;
+      if (Math.abs(v.currentTime - seekTo) < 2) { seekTries = 3; return; }
+      seekTries++;
+      try { v.currentTime = seekTo; } catch (e) { /* */ }
+      clearTimeout(seekTimer);
+      seekTimer = setTimeout(doSeek, 900);
+    };
+    if (seekTo > 0) {
+      ['canplay', 'playing'].forEach((ev) => v.addEventListener(ev, doSeek));
+    }
+
+    if (window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({
+        maxBufferLength: 24,
+        backBufferLength: 40,
+        // 卡顿换源时从原进度接着播，不要从头开始
+        startPosition: seekTo > 0 ? seekTo : -1
+      });
+      state.hls = hls;
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        if (seekTo > 0) { try { hls.startLoad(seekTo); } catch (e) { /* */ } }
+        buildQuality(m, res, ctx);
+        v.play().catch(() => { /* 用户手动点 */ });
+        ok();
+      });
+      // 广告：解析出区间后，播到里面就自动跳过去（不删分片，判错也不丢内容）
+      state.ads = [];
+      state.adSkips = 0;
+      hls.on(window.Hls.Events.LEVEL_LOADED, (evt, data) => {
+        const found = adWindows(data && data.details);
+        if (found.length) state.ads = found;
+      });
+      const skipAd = () => {
+        if (SET.get().skipAds === false) return;
+        if (!state.ads || !state.ads.length || !document.body.contains(v)) return;
+        if (state.adSkips >= 20) return;
+        const t = Number(v.currentTime) || 0;
+        const hit = state.ads.find((a) => t >= a.start && t < a.end - 0.6);
+        if (!hit) return;
+        state.adSkips++;
+        const secs = Math.round(hit.end - hit.start);
+        try { v.currentTime = hit.end + 0.2; } catch (e) { return; }
+        toast('跳过 ' + secs + ' 秒广告');
+      };
+      v.addEventListener('timeupdate', skipAd);
+
+      hls.on(window.Hls.Events.LEVEL_SWITCHED, () => {
+        const cur = $('#pQ .on');
+        if (cur && cur.dataset.l === '-1' && hls.levels[hls.currentLevel]) {
+          const h = hls.levels[hls.currentLevel].height;
+          setStatus('ok', '直连 ' + who + (h ? ' · ' + h + 'P' : '') + ' 播放中', '缓存本集', 'saveOffline');
+        }
+      });
+      hls.on(window.Hls.Events.ERROR, (evt, data) => {
+        if (!data || !data.fatal) return;
+        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { nextDirect(m, res, ctx); } return; }
+        nextDirect(m, res, ctx);
+      });
+      hls.loadSource(res.url);
+      hls.attachMedia(v);
+    } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+      v.src = res.url;
+      v.play().catch(() => { /* 用户手动点 */ });
+      v.addEventListener('loadedmetadata', ok, { once: true });
+    } else {
+      setStatus('fail', '这台设备不支持 HLS 直连，转网页线路…');
+      nextDirect(m, res, ctx);
+      return;
+    }
+
+    v.addEventListener('error', () => { if (v.currentTime === 0) nextDirect(m, res, ctx); });
+  }
+
+  // 标签上的画质，用来在自动换源时优先挑 “更好的那家”
+  function qualityRank(label) {
+    const s = String(label || '').toLowerCase();
+    if (/4k|2160|蓝光|原盘|原画/.test(s)) return 3;
+    if (/1080|超清|\bhd\b|高清中字/.test(s)) return 2;
+    if (/720|高清|正片|hd/.test(s)) return 1;
+    if (/tc|ts|枪版|抢先|预览|样片/.test(s)) return -1;
+    return 0;
+  }
+
+  // 卡顿自动换源：尽量换到「不差于当前画质」的源；实在只有更差的，也换（流畅优先）并说明
+  async function stallSwitch(m, from, ctx, pos) {
+    if (!state.m || state.m.key !== m.key) return;
+    if (!state.autoSw) state.autoSw = { n: 0, last: 0 };
+    if (state.autoSw.n >= 2) {
+      toast('这边网络不太稳，已经换过两次了，还卡就手动点上面别的源');
+      return;
+    }
+    // 冷却 90 秒：刚换过去又要换，只会来回折腾
+    if (state.autoSw.last && Date.now() - state.autoSw.last < 90000) return;
+    state.autoSw.n++;
+    state.autoSw.last = Date.now();
+    const curId = from && from.site ? from.site.id : null;
+    const curRank = qualityRank(from && from.label);
+    if (curId) state.directTried[curId] = true;
+
+    const seen = (state.directAll || []).filter((r) => r.site.id !== curId && !state.directTried[r.site.id]);
+    const byQuality = (a, b) => qualityRank(b.label) - qualityRank(a.label) || (b.score || 0) - (a.score || 0);
+    const good = seen.slice().sort(byQuality).find((r) => qualityRank(r.label) >= curRank);
+    if (good) {
+      switchToSource(m, from, ctx, pos, good);
+      return;
+    }
+
+    // 已经解析过的都不够好：再去现问最多两家没试过的
+    const rest = MAC.SITES.filter((s) => !state.directTried[s.id] && s.id !== curId).slice(0, 2);
+    const got = (await Promise.all(rest.map((s) => MAC.resolveOn(s.id, m, ctx)
+      .then((r) => { state.directTried[s.id] = true; return r; })
+      .catch(() => { state.directTried[s.id] = true; return null; })))).filter(Boolean);
+    got.forEach((r) => { if (!state.directAll.some((x) => x.site.id === r.site.id)) state.directAll.push(r); });
+    const freshGood = got.slice().sort(byQuality).find((r) => qualityRank(r.label) >= curRank);
+    if (freshGood) { switchToSource(m, from, ctx, pos, freshGood); return; }
+    // 其他家画质更低就不自动降级了，只提醒一句，让用户自己决定
+    toast('这边网络有点卡，但其他家画质更低，先不给你换');
+    return;
+  }
+
+  function switchToSource(m, from, ctx, pos, pick) {
+    // 防御：绝不「换成当前这家」，那等于重启一次播放
+    if (state.direct && state.direct.site && state.direct.site.id === pick.site.id) return;
+    state.directTried[pick.site.id] = true;
+    const label = pick.site.name + (pick.label ? ' · ' + pick.label : '');
+    toast('有点卡，已自动换到 ' + label);
+    setStatus('', '卡顿，已换到 ' + pick.site.name + '，从 ' + fmtT(pos) + ' 接着播…', '缓存本集', 'saveOffline');
+    mountDirect(m, pick, ctx, pos);
+  }
+
+  async function nextDirect(m, failed, ctx, opts) {
+    if (failed && failed.site) state.directTried[failed.site.id] = true;
+    if (state.direct) state.directTried[state.direct.site.id] = true;
+    renderSrcChips();
+    const rest = MAC.SITES.filter((s) => !state.directTried[s.id]);
+    if (!rest.length) {
+      const why = opts && opts.why;
+      destroyDirect();
+      state.direct = null;
+      showFrame();
+      renderSrcChips();
+      setStatus('fail', why ? why + '，直连都不行，转网页线路…' : '直连片源都试过了，转网页线路…');
+      if (why) toast('直连都卡，先给你切网页线路');
+      const line = H.firstUsable(LINES.order().filter((l) => LINES.urlFor(l, m, ctx)), m, ctx);
+      if (line) loadLine(m, line);
+      else setStatus('fail', '这部片暂时没有可用线路');
+      return;
+    }
+    const site = rest[0];
+    state.directTried[site.id] = true;
+    const why = opts && opts.why ? opts.why + '，' : '';
+    setStatus('', why + '直连切到 ' + site.name + '…', '改用网页线路', 'webfirst');
+    const res = await MAC.resolveOn(site.id, m, ctx).catch(() => null);
+    if (!res) { nextDirect(m, { site: { id: site.id } }, ctx, opts); return; }
+    if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
+    mountDirect(m, res, ctx, opts && opts.seekTo);
+  }
+
+  async function switchDirect(siteId) {
+    const m = state.m;
+    if (!m) return;
+    const ctx = { season: state.season, episode: state.episode };
+    if (state.direct && state.direct.site.id === siteId) return;
+    const known = (state.directAll || []).find((r) => r.site.id === siteId);
+    if (known) { mountDirect(m, known, ctx); return; }
+    setStatus('', '正在解析 ' + siteId + '…');
+    const res = await MAC.resolveOn(siteId, m, ctx).catch(() => null);
+    if (!res) { state.directTried[siteId] = true; renderSrcChips(); toast('这家没有这部片'); return; }
+    if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
+    mountDirect(m, res, ctx);
+  }
+
+  function useWebLines() {
+    const m = state.m;
+    if (!m) return;
+    state.webPicked = true;
+    const ctx = { season: state.season, episode: state.episode };
+    destroyDirect();
+    state.direct = null;
+    showFrame();
+    renderSrcChips();
+    const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
+    const line = H.firstUsable(lines, m, ctx) || lines[0];
+    if (line) loadLine(m, line);
+    else setStatus('fail', '没有可用的网页线路');
+  }
+
+  /* ---------------- 真下载：交给壳子的原生下载器 ---------------- */
+  function mb(n) {
+    const b = Number(n) || 0;
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+    if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(b / 1024)) + ' KB';
+  }
+
+  function nativeBridge() { return global.LiteFlixNative || null; }
+
+  function saveOffline() {
+    const m = state.m;
+    const d = state.direct;
+    if (!m) return toast('先打开一部片');
+    if (!d) return toast('还没解析到直连片源，这一集存不了');
+    const nb = nativeBridge();
+    if (!nb || typeof nb.download !== 'function') return toast('这个安装包不带下载器，装 2.0.0 以上版本');
+    const id = (m.key + '_s' + state.season + 'e' + state.episode).replace(/[^a-zA-Z0-9_]+/g, '_');
+    const label = m.name + (m.type === 'tv' ? ' 第' + state.episode + '集' : '');
+    try { nb.download(id, label, d.url); } catch (e) { return toast('下载启动失败'); }
+    state.dlId = id;
+    pollDownload(id, label);
+  }
+
+  function pollDownload(id, label) {
+    clearInterval(state.dlTimer);
+    setStatus('', '正在缓存 ' + label + '：准备中…', '取消', 'cancelDl');
+    state.dlTimer = setInterval(() => {
+      const nb = nativeBridge();
+      if (!nb || typeof nb.dlStatus !== 'function') return;
+      let s = null;
+      try { s = JSON.parse(nb.dlStatus(id)); } catch (e) { return; }
+      if (!s) return;
+      if (s.state === 'run') {
+        const pct = s.total ? Math.floor((s.done * 100) / s.total) : 0;
+        setStatus('', '正在缓存 ' + label + '：' + pct + '%（' + mb(s.bytes) + '）', '取消', 'cancelDl');
+      } else if (s.state === 'done') {
+        clearInterval(state.dlTimer); state.dlTimer = null;
+        setStatus('ok', '已缓存到手机：' + label + '（' + mb(s.bytes) + '）', '再存一集', 'saveOffline');
+        toast('缓存完成，可在「我的 → 下载缓存」离线播放');
+      } else if (s.state === 'fail') {
+        clearInterval(state.dlTimer); state.dlTimer = null;
+        setStatus('fail', '缓存失败：' + (s.err || '未知原因'), '重试', 'saveOffline');
+      }
+    }, 800);
+  }
+
+  function openOfflinePlayer(it) {
+    clearTimeout(state.playTimer);
+    destroyDirect();
+    state.m = null;
+    state.direct = null;
+    $('#player').innerHTML = `
+      <div class="p-head"><button class="icon-back" data-act="closePlayer">${ICON.back}</button>
+        <div class="ttl">${esc(it.name || it.id)}<div class="sub">离线缓存 · ${mb(it.bytes)}</div></div></div>
+      <div class="p-frame" id="pStage"><div class="dp-wrap" id="pWrap">
+        <video id="pVideo" class="dp-video" playsinline controls autoplay></video></div></div>
+      <div class="p-status ok" id="pStatus"><span class="dot"></span><span id="pMsg">正在读取本地文件…</span></div>
+      <div class="p-body"><div class="p-empty">这一段存在手机里，不联网也能看。删掉缓存这里就打不开了。</div></div>`;
+    $('#player').classList.add('open');
+    const v = $('#pVideo');
+    v.controls = false;
+    mountControls($('#pWrap'), v);
+    const url = 'https://offline.liteflix.local/' + encodeURIComponent(it.id) + '/index.m3u8';
+    if (window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({ maxBufferLength: 24 });
+      state.hls = hls;
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); setStatus('ok', '离线播放中，不联网'); });
+      hls.on(window.Hls.Events.ERROR, (e, d) => { if (d && d.fatal) setStatus('fail', '这个缓存读不出来：' + (d.details || d.type || '')); });
+      hls.loadSource(url);
+      hls.attachMedia(v);
+    } else {
+      v.src = url;
+    }
+  }
+
+  function loadLine(m, line) {
+    const frame = $('#pframe');
+    if (!frame) return;
+    destroyDirect();
+    state.direct = null;
+    showFrame();
+    renderSrcChips();
+    const ctx = { season: state.season, episode: state.episode };
+    const url = LINES.urlFor(line, m, ctx);
+    state.lineId = line.id;
+    state.loaded = false;
+    const st = $('#pStatus'), msg = $('#pMsg');
+    if (st) { st.className = 'p-status'; }
+    if (msg) msg.textContent = '正在连接 ' + shortLine(line.label) + '…';
+    $$('#plines .line').forEach((b) => b.classList.toggle('on', b.dataset.id === line.id));
+    const sub = $('#pSub');
+    if (sub) sub.textContent = typeName(m) + ' · ' + m.year + (m.type === 'tv' ? ' · 第' + state.season + '季第' + state.episode + '集' : '');
+    frame.onload = () => {
+      state.loaded = true;
+      const s = $('#pStatus');
+      if (s) { s.className = 'p-status ok'; }
+      const m2 = $('#pMsg');
+      if (m2) m2.textContent = shortLine(line.label) + ' 已加载，若画面空白点一下中间播放键';
+    };
+    try { frame.src = url; } catch { toast('这条线路地址拼不出来'); }
+
+    clearTimeout(state.playTimer);
+    state.playTimer = setTimeout(() => {
+      if (state.loaded) return;
+      const skip = SET.get().autoSkip !== false;
+      const s = $('#pStatus'), mm = $('#pMsg');
+      if (s) s.className = 'p-status fail';
+      if (mm) mm.textContent = skip ? '12 秒还没加载出来，正在换下一条线路…' : '这条线路没加载出来，点右边换线路';
+      H.set(line, 'fail');
+      const dot = $(`#plines .line[data-id="${line.id}"] .h`);
+      if (dot) dot.className = 'h fail';
+      if (skip) switchLine(m, 1);
+    }, 12000);
+  }
+
+  function switchLine(m, dir) {
+    const ctx = { season: state.season, episode: state.episode };
+    const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
+    const idx = lines.findIndex((l) => l.id === state.lineId);
+    for (let step = 1; step <= lines.length; step++) {
+      const cand = lines[(idx + step * (dir || 1) + lines.length) % lines.length];
+      if (!cand) continue;
+      if (state.skipTried[cand.id]) continue;
+      state.skipTried[cand.id] = true;
+      loadLine(m, cand);
+      return;
+    }
+    toast('所有线路都试过了，换一集或稍后再试');
+  }
+
+  function closePlayer() {
+    // 播放器把窗口亮度接管过，退出时还给系统，不然后面整个 App 都偏暗
+    const nb = window.LiteFlixNative;
+    if (nb && nb.setBrightness) { try { nb.setBrightness(-1); } catch (e) { /* */ } }
+    if (state.forcedLand) {
+      state.forcedLand = false;
+      const n = window.LiteFlixNative;
+      if (n && n.setOrientation) { try { n.setOrientation('free'); } catch (e) { /* */ } }
+    }
+    clearTimeout(state.playTimer);
+    clearInterval(state.dlTimer);
+    state.dlTimer = null;
+    clearTimeout(state.directTimer);
+    state.directPending = false;
+    destroyDirect();
+    state.direct = null;
+    const f = $('#pframe');
+    if (f) f.src = 'about:blank';
+    $('#player').classList.remove('open');
+    $('#player').innerHTML = '';
+    state.m = null;
+    if (SUBS.el) { SUBS.el.textContent = ''; SUBS.el.classList.add('hide'); }
+    syncLiveBars();
+  }
+
+  /* ---------------- 子面板 ---------------- */
+  // ---- 检查更新：读 GitHub 上的 latest.json ----
+  const APK_FEED = 'https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/latest.json';
+
+  // GitHub 直连在国内某些网络会瞬间失败，备几个不加密的加速前缀，谁通用谁
+  const GH_MIRRORS = ['', 'https://gh-proxy.com/', 'https://ghproxy.net/'];
+  let ghMirror = 0;
+  function ghVariants(url) {
+    if (!/^https:\/\/raw\.githubusercontent\.com\//.test(url)) return [url];
+    const order = [ghMirror].concat([0, 1, 2].filter((i) => i !== ghMirror));
+    return order.map((i) => GH_MIRRORS[i] + url);
+  }
+  async function ghFetchText(url, ms) {
+    let last = '';
+    for (const u of ghVariants(url)) {
+      try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), ms || 12000);
+        let r;
+        try { r = await fetch(u, { cache: 'no-store', signal: ctl.signal }); }
+        finally { clearTimeout(t); }
+        if (!r.ok) { last = 'HTTP ' + r.status; continue; }
+        const text = await r.text();
+        ghMirror = GH_MIRRORS.indexOf(u.slice(0, u.length - url.length) || '');
+        if (ghMirror < 0) ghMirror = 0;
+        return text;
+      } catch (e) {
+        last = (e && e.name === 'AbortError') ? '超时' : ((e && e.message) || '网络不通');
+      }
+    }
+    throw new Error(last || '网络不通');
+  }
+  function ghFast(url) {
+    return GH_MIRRORS[ghMirror] + url;
+  }
+
+  function verNum(v) {
+    return String(v || '').split('.').map((x) => parseInt(x, 10) || 0);
+  }
+  function cmpVer(a, b) {
+    const x = verNum(a), y = verNum(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] || 0) - (y[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
+  async function checkApk(silent) {
+    if (!silent) toast('正在检查更新…');
+    try {
+      const txt = await ghFetchText(APK_FEED + '?t=' + Date.now(), 12000);
+      const j = JSON.parse(txt);
+      if (cmpVer(j.version, APP_VER) <= 0) {
+        if (!silent) toast('已是最新版本 ' + APP_VER);
+        return;
+      }
+      if (silent) { toast('有新版本 ' + j.version + '，去「我的 → APP 版本」更新'); return; }
+      showUpdate(j);
+    } catch (e) {
+      if (!silent) toast('检查失败：' + (e && e.message ? e.message : '网络不通'));
+    }
+  }
+
+  function showUpdate(j) {
+    const box = $('#panel');
+    const kb = j.size ? '（' + Math.round(j.size / 1024) + ' KB）' : '';
+    box.innerHTML = `
+      <div class="sheet-bar"><button class="icon-back" data-act="closePanel">${ICON.back}</button>
+        <h2>发现新版本 ${esc(j.version)}</h2></div>
+      <div style="padding:16px">
+        <div class="hint">你现在是 ${esc(APP_VER)}，新版 ${esc(j.version)}${kb}。覆盖安装即可，收藏和历史不会丢。</div>
+        <div class="p-empty" style="white-space:pre-wrap;padding:12px 0">${esc(j.notes || '修了些问题，建议更新。')}</div>
+        <button class="go" data-act="getapk" data-url="${esc(j.url || '')}">下载并安装</button>
+        <div class="hint" id="upMsg" style="margin-top:10px">点一下就行，下完会自动弹安装。安卓第一次会问「是否允许安装应用」，同意即可。</div>
+      </div>`;
+    box.classList.add('open');
+  }
+
+  function openPanel(kind) {
+    const box = $('#panel');
+    let title = '', body = '', mount = null;
+
+    if (kind === 'fav') {
+      const list = S.favorites().map((x) => L.byId(x.key)).filter(Boolean);
+      title = '我的收藏';
+      body = list.length ? `<div class="grid3" style="padding:16px">${list.map((m) => card(m)).join('')}</div>`
+        : emptyBox('还没有收藏', '在详情页点「收藏」，这里就能找到');
+    } else if (kind === 'hist') {
+      const list = S.history().map((x) => ({ x, m: L.byId(x.key) })).filter((r) => r.m);
+      title = '观看历史';
+      body = list.length ? `<div class="rows">${list.map(({ x, m }) => `
+        <button class="li" data-act="open" data-key="${m.key}">
+          <img src="${esc(m.poster)}" loading="lazy" alt="">
+          <div class="inf"><b>${esc(m.name)}</b><span>${timeAgo(x.t)}${m.type === 'tv' ? ' · 第' + (x.season || 1) + '季第' + (x.episode || 1) + '集' : ''}</span></div>
+          <span class="x">${ICON.right}</span></button>`).join('')}</div>
+        <div style="padding:0 16px 20px"><button class="btn-ghost" style="width:100%;justify-content:center" data-act="clearHist">清空历史</button></div>`
+        : emptyBox('还没有观看记录', '播过一次就会出现在这里');
+    } else if (kind === 'dl') {
+      const list = S.downloads().map((x) => L.byId(x.key)).filter(Boolean);
+      let files = [];
+      const nb = nativeBridge();
+      if (nb && nb.offlineList) {
+        try { files = JSON.parse(nb.offlineList()) || []; } catch (e) { files = []; }
+      }
+      const totalBytes = files.reduce((a, b) => a + (Number(b.bytes) || 0), 0);
+      title = '下载缓存';
+      body = `<div style="padding:16px 16px 0">
+          <div class="hint" style="margin:0 0 6px">已真实下载存到手机的是直连片源的片子（m3u8 分片逐个存），不联网也能看。网页线路的片源不归我们控，存不了，只能用下面的片单标记。</div>
+        </div>
+        <div class="sec-h"><h3>已下载到手机</h3><span class="r">${files.length} 段 · ${mb(totalBytes)}</span></div>
+        ${files.length ? `<div class="rows">${files.map((f) => `
+          <div class="li">
+            <div class="inf"><b>${esc(f.name || f.id)}</b><span>${mb(f.bytes)} · ${f.files || 0} 个分片 · ${timeAgo(f.at)}</span></div>
+            <button class="x" data-act="offdl" data-id="${esc(f.id)}">播放</button>
+            <button class="x" data-act="deldl" data-id="${esc(f.id)}">删除</button></div>`).join('')}</div>`
+          : emptyBox('还没有真实下载', '选一部有直连片源的片，播放页点「缓存本集」')}
+        <div class="sec-h"><h3>缓存片单</h3><span class="r">${list.length} 部</span></div>
+        ${list.length ? `<div class="rows">${list.map((m) => `
+          <div class="li"><img src="${esc(m.poster)}" loading="lazy" alt="">
+            <div class="inf"><b>${esc(m.name)}</b><span>${esc(m.year)} · ${typeName(m)} · 片单标记</span></div>
+            <button class="x" data-act="undl" data-key="${m.key}">移除</button></div>`).join('')}</div>`
+          : emptyBox('缓存片单是空的', '在详情页点「缓存」把想离线看的片存进来')}`;
+    } else if (kind === 'fb') {
+      const list = S.feedback();
+      title = '反馈求片';
+      body = `<div class="form">
+        <label>想看的片名</label>
+        <input id="fbTitle" placeholder="例如：沙丘3 或 某部老片">
+        <label>类型</label>
+        <select id="fbType"><option value="求片">求片</option><option value="线路坏了">线路坏了</option><option value="功能建议">功能建议</option><option value="其他">其他</option></select>
+        <label>补充说明（选填）</label>
+        <textarea id="fbNote" placeholder="年份、地区、或者哪条线路点开是什么样"></textarea>
+        <button class="go" data-act="sendfb">提交</button>
+        <button class="btn-ghost" style="width:100%;justify-content:center;margin-top:10px" data-act="exportfb">导出反馈（给电脑上的 agent 取）</button>
+        <div class="hint">提交后先记在这台手机上；导出会在手机的 export 目录写一份 json，插着 USB 时我就能直接取走，汇总成补片待办。</div>
+      </div>
+      ${list.length ? `<div class="sec-h" style="padding-top:4px"><h3>我的提交</h3><span class="r">${list.length} 条</span></div>
+        <div class="rows">${list.map((f) => `
+          <div class="li"><div class="inf"><b>${esc(f.title)}</b>
+            <span>${esc(f.type)} · ${timeAgo(f.t)} · ${esc(f.status || '待处理')}</span></div>
+            <button class="x" data-act="delfb" data-id="${f.id}">删除</button></div>`).join('')}</div>` : ''}`;
+    } else if (kind === 'account') {
+      const p = S.profile();
+      const cur = state.pfEmoji || p.emoji || '🍿';
+      title = p.name ? '账号' : '登录';
+      const emojis = ['🍿', '🎬', '🐱', '🦊', '🌙', '⚡', '🍜', '🎮'];
+      body = `<div class="form">
+        <div style="text-align:center;padding:6px 0 14px"><div class="pavatar" style="width:72px;height:72px;font-size:34px;margin:0 auto">${esc(cur)}</div></div>
+        <label>昵称</label>
+        <input id="pfname" maxlength="14" placeholder="取个名字" value="${esc(p.name || '')}">
+        <label>选个头像</label>
+        <div class="emojis">${emojis.map((e) => `<button class="emo ${e === cur ? 'on' : ''}" data-act="pfemoji" data-e="${e}">${e}</button>`).join('')}</div>
+        <button class="go" data-act="pfsave">${p.name ? '保存' : '登录'}</button>
+        ${p.name ? '<button class="btn-ghost" style="width:100%;justify-content:center;margin-top:10px" data-act="pflogout">退出登录</button>' : ''}
+        <div class="hint">这是本机账号，不联网、不需要密码。昵称只用来给收藏和观看记录分组，换手机不会同步。真要跨设备同步，得先有一台服务器。</div>
+      </div>`;
+    } else if (kind === 'set') {
+      const c = SET.get();
+      title = '播放与网络设置';
+      body = `<div class="form">
+        <div class="sec-t">播放</div>
+        <div class="switch"><div class="t">自动换线<span>12 秒没加载出来就自动切下一条</span></div>
+          <div class="tog ${c.autoSkip !== false ? 'on' : ''}" data-act="tog" data-k="autoSkip"></div></div>
+        <div class="switch"><div class="t">自动跳过广告<span>片源里夹带的 20 秒左右贴片，播到就跳过去</span></div>
+          <div class="tog ${c.skipAds !== false ? 'on' : ''}" data-act="tog" data-k="skipAds"></div></div>
+        <div class="switch"><div class="t">打开时探测线路<span>播放前先测一遍哪条通</span></div>
+          <div class="tog ${c.probeOnOpen !== false ? 'on' : ''}" data-act="tog" data-k="probeOnOpen"></div></div>
+        <div class="switch"><div class="t">显示动漫专线<span>Videasy，按 AniList ID 播放</span></div>
+          <div class="tog ${c.animeLine !== false ? 'on' : ''}" data-act="tog" data-k="animeLine"></div></div>
+
+        <div class="sec-t">片库更新</div>
+        <label>config.json 地址</label>
+        <input id="setCfgUrl" placeholder="https://…/config.json" value="${esc(c.catalogConfigUrl || '')}">
+        <div class="hint" style="margin:-2px 0 10px">留空就用壳子里自带的片库；填对了每次启动会比对版本，有新片自动更新。</div>
+
+        <div class="sec-t">TMDB（采集和详情补全用）</div>
+        <label>TMDB API Key（v3）</label>
+        <input id="setKey" placeholder="32 位 v3 key" value="${esc(c.tmdbKey || '')}">
+        <label>TMDB 代理模板（选填，用 {url} 占位）</label>
+        <input id="setProxy" placeholder="例如 http://127.0.0.1:7897/{url}" value="${esc(c.tmdbProxy || '')}">
+        <div class="hint" style="margin:-2px 0 10px">国内直连 api.themoviedb.org 通常不通。填了代理，请求会走 <code>{url}</code> 替换后的地址；Clash 本机代理一般填 <code>http://127.0.0.1:7897/{url}</code>。</div>
+        <button class="btn-ghost" style="width:100%;justify-content:center" data-act="testtmdb">测试 TMDB 连接</button>
+
+        <button class="go" data-act="saveset" style="margin-top:14px">保存</button>
+      </div>`;
+    } else if (kind === 'about') {
+      title = '关于 LiteFlix';
+      body = `<div class="form"><div class="hint" style="font-size:12.5px;line-height:1.9">
+        LiteFlix 2.0.0<br>
+        片库 <b>${esc(REMOTE.installed().version)}</b> · 共 ${L.all().length} 部<br>
+        数据来源：TMDB（元数据与海报）· 苹果CMS 采集接口（播放直链）<br>
+        播放：优先直连 HLS（非凡/百度/豪华/光速），匹配不到才退到 13 条网页线路<br>
+        下载：直连片源可按分片存到手机，离线能看<br><br>
+        本应用不托管视频，也没有广告位和后台账号。直连片源来自公开采集接口，域名会漂移，遇到加载失败就用上面的源或线路换一条。<br><br>
+        免责：请只把本应用用于你所在地区允许的内容。
+      </div></div>`;
+    }
+
+    box.innerHTML = `<div class="sheet-bar"><button class="icon-back" data-act="closePanel">${ICON.back}</button>
+      <h2>${esc(title)}</h2></div>${body}`;
+    box.classList.add('open');
+    box.scrollTop = 0;
+  }
+
+  function emptyBox(t, s) {
+    return `<div class="empty">${ICON.box}<div style="margin-top:4px">${esc(t)}</div><div style="margin-top:6px;font-size:12px">${esc(s)}</div></div>`;
+  }
+  function timeAgo(t) {
+    const d = Math.floor((Date.now() - (t || 0)) / 1000);
+    if (d < 60) return '刚刚';
+    if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
+    if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
+    if (d < 86400 * 30) return Math.floor(d / 86400) + ' 天前';
+    return new Date(t).toLocaleDateString('zh-CN');
+  }
+
+  /* ---------------- 交互 ---------------- */
+  async function checkUpdate(force) {
+    const r = await REMOTE.check({ force: !!force });
+    if (!force && !r.changed) return r;                    // 启动时的自动检查，没变化就别弹提示
+    if (r.skipped) return toast('还没设置片库更新地址（我的 → 设置）');
+    toast(r.message || (r.changed ? '片库已更新' : '已是最新'));
+    if (r.changed) render();
+    return r;
+  }
+
+  function onClick(e) {
+    const t = e.target.closest('[data-act]');
+    if (!t) return;
+    const act = t.dataset.act;
+    const key = t.dataset.key;
+    switch (act) {
+      case 'open': openDetail(key); break;
+      case 'online': openOnline(Number(t.dataset.i)); break;
+      case 'play': {
+        if (key) openPlayer(key, t.dataset.line || null);
+        break;
+      }
+      case 'line': {
+        const m = state.m;
+        const line = LINES.order().find((l) => l.id === t.dataset.id);
+        if (m && line) { state.webPicked = true; loadLine(m, line); }
+        break;
+      }
+      case 'nextline': {
+        const m = state.m;
+        if (!m) break;
+        if (state.direct) nextDirect(m, state.direct, { season: state.season, episode: state.episode });
+        else switchLine(m, 1);
+        break;
+      }
+      case 'src': switchDirect(t.dataset.id); break;
+      case 'webfirst': useWebLines(); break;
+      case 'saveOffline': saveOffline(); break;
+      case 'cancelDl': {
+        const nb = nativeBridge();
+        if (nb && nb.dlCancel && state.dlId) nb.dlCancel(state.dlId);
+        clearInterval(state.dlTimer); state.dlTimer = null;
+        setStatus('', '已取消缓存', '缓存本集', 'saveOffline');
+        break;
+      }
+      case 'q': {
+        const hls = state.hls;
+        if (!hls) break;
+        const lv = Number(t.dataset.l);
+        hls.currentLevel = lv;
+        $$('#pQ button').forEach((b) => b.classList.toggle('on', b === t));
+        break;
+      }
+      case 'offdl': {
+        const nb = nativeBridge();
+        let item = null;
+        try { item = JSON.parse(nb.offlineList()).find((x) => x.id === t.dataset.id); } catch (e) { /* */ }
+        if (item) openOfflinePlayer(item);
+        break;
+      }
+      case 'deldl': {
+        const nb = nativeBridge();
+        if (nb && nb.deleteOffline) nb.deleteOffline(t.dataset.id);
+        openPanel('dl');
+        break;
+      }
+      case 'reload': {
+        const m = state.m;
+        if (!m) break;
+        if (state.direct) mountDirect(m, state.direct, { season: state.season, episode: state.episode });
+        else { const l = LINES.order().find((x) => x.id === state.lineId); if (l) loadLine(m, l); }
+        break;
+      }
+      case 'closePlayer': closePlayer(); break;
+      case 'closeDetail': closeDetail(); break;
+      case 'closePanel': $('#panel').classList.remove('open'); $('#panel').innerHTML = ''; break;
+      case 'hero': state.hero = Number(t.dataset.i); render(); break;
+      case 'rail': {
+        const r = L.rail(t.dataset.id);
+        if (!r) break;
+        const box = $('#panel');
+        box.innerHTML = `<div class="sheet-bar"><button class="icon-back" data-act="closePanel">${ICON.back}</button>
+          <h2>${esc(r.title)}</h2></div><div class="grid3" style="padding:16px">${r.items.map((m) => card(m)).join('')}</div>`;
+        box.classList.add('open'); box.scrollTop = 0;
+        break;
+      }
+      case 'dvmode': state.dvMode = t.dataset.v; render(); break;
+      case 'year': state.year = t.dataset.y; render(); break;
+      case 'rank': state.rankId = t.dataset.id; render(); break;
+      case 'fav': {
+        const m = L.byId(key);
+        const on = S.toggleFavorite(key);
+        t.classList.toggle('on', on);
+        t.innerHTML = ICON.heart + (on ? '已收藏' : '收藏');
+        if (m) toast(on ? '已加入收藏' : '已取消收藏');
+        break;
+      }
+      case 'dl': {
+        const on = S.toggleDownload(key);
+        t.classList.toggle('on', on);
+        t.innerHTML = ICON.down + (on ? '已缓存' : '缓存');
+        toast(on ? '已加入缓存片单' : '已从缓存片单移除');
+        break;
+      }
+      case 'undl': S.toggleDownload(key); openPanel('dl'); break;
+      case 'fold': {
+        const d = $('#ddesc');
+        if (d) { d.classList.toggle('fold'); t.textContent = d.classList.contains('fold') ? '展开简介' : '收起简介'; }
+        break;
+      }
+      case 'season': state.season = Number(t.dataset.i); state.episode = 1; openDetail(state.m.key, { season: state.season, episode: 1 }); break;
+      case 'ep': state.episode = Number(t.dataset.n); openPlayer(state.m.key, null, { season: state.season, episode: state.episode }); break;
+      case 'pep': state.episode = Number(t.dataset.n); {
+        const m = state.m;
+        if (m) {
+          const keepWeb = !state.direct;
+          openPlayer(m.key, keepWeb ? state.lineId : null, {
+            season: state.season, episode: state.episode, src: keepWeb ? 'web' : 'direct'
+          });
+        }
+        break;
+      }
+      case 'panel': openPanel(t.dataset.p); break;
+      case 'hot': state.q = t.dataset.w; render(); { const i = $('#q'); if (i) i.value = state.q; } break;
+      case 'clearq': state.q = ''; render(); break;
+      case 'ftype': state.fType = t.dataset.v; render(); break;
+      case 'fyear': state.fYear = t.dataset.v; render(); break;
+      case 'clearHist': S.clearHistory(); openPanel('hist'); render(); break;
+      case 'delfb': S.removeFeedback(t.dataset.id); openPanel('fb'); break;
+      case 'sendfb': {
+        const title = ($('#fbTitle') || {}).value || '';
+        if (!String(title).trim()) return toast('先写片名');
+        const fbType = ($('#fbType') || {}).value || '求片';
+        const fbNote = ($('#fbNote') || {}).value || '';
+        S.addFeedback({ title: String(title).trim(), type: fbType, note: fbNote });
+        nativeSave('lf-feedback.json', { at: Date.now(), feedback: S.feedback() });
+        const text = ['LiteFlix 反馈', '类型：' + fbType, '片名：' + String(title).trim(),
+          fbNote ? '备注：' + fbNote : '', '版本：' + APP_VER].filter(Boolean).join('\n');
+        const nat = window.LiteFlixNative;
+        if (nat && nat.shareText) {
+          try { nat.shareText(text); toast('选个微信或 QQ 发给我就行'); }
+          catch (e) { toast('已提交，我会在待办里看到'); }
+        } else {
+          toast('已提交，我会在待办里看到');
+        }
+        openPanel('fb');
+        break;
+      }
+      case 'lvgroup':
+        state.liveGroup = t.dataset.g;
+        render();
+        break;
+      case 'live':
+        state.liveTry = 0;
+        openLive(Number(t.dataset.i));
+        break;
+      case 'lclose': closeLive(); break;
+      case 'ltoggle': {
+        const lp = $('#liveplay');
+        if (!lp || !lp.classList.contains('open')) break;
+        const sh = $('#lpSheet');
+        if (sh && sh.classList.contains('on')) liveSheet(false);
+        else liveSheet(true);
+        break;
+      }
+      case 'lsheet': liveSheet(false); break;
+      case 'lfs': toggleLiveFull(); break;
+      case 'lgroup': state.liveSheetGroup = t.dataset.g; renderLiveSheet(); break;
+      case 'lch': {
+        liveSheet(false);
+        openLive(Number(t.dataset.i));
+        break;
+      }
+      case 'lretry': {
+        const all = liveAll();
+        const ch = all[state.liveCh];
+        if (ch) playLive(ch.url);
+        break;
+      }
+      case 'lprev': {
+        const i = stepStream(Number(state.liveCh), -1);
+        if (i >= 0) openLive(i);
+        break;
+      }
+      case 'lnext': {
+        const i = stepStream(Number(state.liveCh), 1);
+        if (i >= 0) openLive(i);
+        break;
+      }
+      case 'lpage': {
+        const ch = liveAll()[state.liveCh];
+        if (ch && ch.page) openExternal(ch.page);
+        break;
+      }
+      case 'exportfb': exportFeedback(); break;
+      case 'tog': {
+        const k = t.dataset.k;
+        const cur = SET.get()[k] !== false;
+        SET.set({ [k]: !cur });
+        t.classList.toggle('on', !cur);
+        break;
+      }
+      case 'saveset': {
+        SET.set({
+          catalogConfigUrl: ($('#setCfgUrl') || {}).value.trim(),
+          tmdbKey: ($('#setKey') || {}).value.trim(),
+          tmdbProxy: ($('#setProxy') || {}).value.trim()
+        });
+        toast('设置已保存');
+        break;
+      }
+      case 'testtmdb': {
+        const c = SET.get();
+        const url = SET.tmdbUrl('/configuration');
+        toast('正在连 TMDB…');
+        fetch(url).then((r) => r.json()).then((j) => {
+          toast(j && j.images ? 'TMDB 连接正常' : '能连上，但返回不对：' + JSON.stringify(j).slice(0, 60));
+        }).catch((e) => toast('连不上：' + String(e.message || e).slice(0, 50)));
+        break;
+      }
+      case 'update': checkUpdate(true); break;
+      case 'appversion': checkApk(false); break;
+      case 'getapk': {
+        const url = t.dataset.url;
+        if (!url) return toast('没有下载地址');
+        const nat = window.LiteFlixNative;
+        if (nat && nat.installUpdate) {
+          const msg = $('#upMsg');
+          if (msg) msg.textContent = '正在下载…';
+          try { nat.installUpdate(ghFast(url)); } catch (e) { toast('下载失败：' + e.message); }
+        } else if (nat && nat.openUrl) {
+          nat.openUrl(url);
+        } else {
+          location.href = url;
+        }
+        break;
+      }
+      case 'about': openPanel('about'); break;
+      case 'account': openPanel('account'); break;
+      case 'pfemoji': state.pfEmoji = t.dataset.e; openPanel('account'); break;
+      case 'pfsave': {
+        const i = $('#pfname');
+        const name = i ? i.value.trim().slice(0, 14) : '';
+        S.setProfile({ name, emoji: state.pfEmoji || (S.profile().emoji || '🍿') });
+        toast(name ? '已登录：' + name : '已退出登录');
+        render();
+        openPanel('account');
+        break;
+      }
+      case 'pflogout': {
+        S.setProfile({ name: '', emoji: '🍿' });
+        state.pfEmoji = '';
+        toast('已退出登录，收藏和记录仍在这台手机上');
+        render();
+        openPanel('account');
+        break;
+      }
+      case 'wipe': {
+        if (!confirm('清除收藏、历史、缓存和求片记录？')) break;
+        S.clearAll();
+        toast('已清除');
+        render();
+        break;
+      }
+      default: break;
+    }
+  }
+
+  document.addEventListener('click', onClick);
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'q') {
+      state.q = e.target.value;
+      const pos = e.target.selectionStart;
+      render();
+      const i = $('#q');
+      if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch {} }
+    }
+  });
+
+  $('#tabbar').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tab]');
+    if (b) goTab(b.dataset.tab);
+  });
+  $('#tbSearch').addEventListener('click', () => goTab('search'));
+  $('#tbRefresh').addEventListener('click', () => checkUpdate(true));
+
+  // 安卓返回键：先关播放器 → 详情 → 面板 → 回首页
+  global.LFBack = function () {
+    if ($('#liveplay') && $('#liveplay').classList.contains('open')) {
+      const sh = $('#lpSheet');
+      if (sh && sh.classList.contains('on')) { liveSheet(false); return true; }
+      closeLive(); return true;
+    }
+    if ($('#player').classList.contains('open')) { closePlayer(); return true; }
+    if ($('#detail').classList.contains('open')) { closeDetail(); return true; }
+    if ($('#panel').classList.contains('open')) { $('#panel').classList.remove('open'); $('#panel').innerHTML = ''; return true; }
+    if (state.tab !== 'home') { goTab('home'); return true; }
+    return false;
+  };
+
+
+  /* ---------------- 直播 ---------------- */
+  function liveAll() {
+    return (window.LiteFlixLive && window.LiteFlixLive.list()) || [];
+  }
+
+  function renderLive() {
+    const all = liveAll();
+    const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
+    const cur = state.liveGroup || '全部';
+    const rows = all.filter((c) => cur === '全部' || c.group === cur);
+    return `
+      <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道 · 只收 https</span></div>
+      <div class="lv-groups">${groups.map((g) => `<button data-act="lvgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('')}</div>
+      <div class="lv-grid">${rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}">
+        <b>${esc(c.name)}</b><span>${esc(c.group)}${c.url ? '' : ' · 官网'}</span></button>`).join('') || '<div class="empty">这个分类还没有频道</div>'}</div>`;
+  }
+
+  // 直播播放器外壳：视频铺满整屏（横屏不裁切），控件是浮层，底部是换台面板
+  const ICO_SHRINK = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.1"><path d="M9.5 3.5V9H4M14.5 20.5V15H20M14.5 3.5V9H20M9.5 20.5V15H4"/></svg>';
+
+  function buildLiveShell() {
+    let box = $('#liveplay');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'liveplay';
+      document.body.appendChild(box);
+    }
+    if (box.dataset.built === '1') return box;
+    box.dataset.built = '1';
+    box.innerHTML = `
+      <div class="lp-stage" data-act="ltoggle"><video id="lvVideo" playsinline autoplay></video></div>
+      <div class="lp-ui" id="lpUi">
+        <div class="lp-head">
+          <button class="icon-back" data-act="lclose" aria-label="退出直播">${ICON.back}</button>
+          <div class="ttl"><span id="lpName">直播</span><small id="lpMeta">正在连接…</small></div>
+          <button class="lp-btn" id="lpFs" data-act="lfs" aria-label="全屏">${ICO_FULL}</button>
+        </div>
+        <div class="lp-foot">
+          <button data-act="lprev">上一个</button>
+          <button data-act="lretry">重新连接</button>
+          <button data-act="lnext">下一个</button>
+          <button data-act="lpage" id="lpPage" style="display:none">官网</button>
+        </div>
+      </div>
+      <div class="lp-sheet" id="lpSheet">
+        <div class="sh-head"><b>换台</b><span id="lpCount"></span>
+          <button data-act="lsheet" aria-label="收起换台">✕</button></div>
+        <div class="lv-groups" id="lpGroups"></div>
+        <div class="lv-grid" id="lpGrid"></div>
+      </div>`;
+    return box;
+  }
+
+  // 控件浮层：点一下画面就出来，3.6 秒没事自动收（换台面板开着时不收）
+  function liveUi(show, autoHide) {
+    const ui = $('#lpUi');
+    if (!ui) return;
+    clearTimeout(state.lpUiTimer);
+    ui.classList.toggle('on', !!show);
+    if (show && autoHide !== false) {
+      state.lpUiTimer = setTimeout(() => {
+        const sh = $('#lpSheet');
+        if (!sh || !sh.classList.contains('on')) ui.classList.remove('on');
+      }, 3600);
+    }
+  }
+
+  function liveSheet(open) {
+    const sh = $('#lpSheet');
+    if (!sh) return;
+    const want = open === undefined ? !sh.classList.contains('on') : !!open;
+    if (want) renderLiveSheet();
+    sh.classList.toggle('on', want);
+    if (want) liveUi(true, false);
+    else liveUi(false);
+  }
+
+  function renderLiveSheet() {
+    const all = liveAll();
+    const cur = state.liveSheetGroup || '全部';
+    const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
+    const gb = $('#lpGroups');
+    const grid = $('#lpGrid');
+    const cnt = $('#lpCount');
+    if (cnt) cnt.textContent = all.length + ' 个频道';
+    if (gb) gb.innerHTML = groups.map((g) => `<button data-act="lgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('');
+    if (grid) {
+      grid.innerHTML = all.filter((c) => cur === '全部' || c.group === cur).map((c) => {
+        const i = all.indexOf(c);
+        const on = i === Number(state.liveCh);
+        return `<button class="lv-card live${on ? ' cur' : ''}" data-act="lch" data-i="${i}">
+          <b>${esc(c.name)}</b><span>${on ? '正在播' : esc(c.group) + (c.url ? '' : ' · 官网')}</span></button>`;
+      }).join('') || '<div class="empty">这个分类还没有频道</div>';
+    }
+  }
+
+  // 央视 / 大卫视没有长期稳定的公开直链（官网用动态签名，几分钟就过期），
+  // 这类频道只存官网直播页，点了交给系统浏览器，1080P 且不会失效。
+  function openExternal(url) {
+    if (!/^https:\/\//i.test(String(url || ''))) return;
+    const n = window.LiteFlixNative;
+    if (n && n.openLivePage) {
+      try { n.openLivePage(url); toast('已用浏览器打开官网直播'); return; } catch (e) { /* 没装浏览器就走下面 */ }
+    }
+    try { window.open(url, '_blank'); } catch (e) { /* */ }
+  }
+
+  function openLive(i, keepTry) {
+    const all = liveAll();
+    if (!all[i]) return;
+    if (!all[i].url && all[i].page) { openExternal(all[i].page); return; }
+    const box = buildLiveShell();
+    if (!keepTry) state.liveTry = 0;
+    box.classList.add('open');
+    switchLive(i);
+    liveUi(true, true);
+    syncLiveBars();
+  }
+
+  // 自动换台 / 上一个 / 下一个都跳过「官网」频道，不然播到一半会把浏览器弹出来
+  function stepStream(i, dir) {
+    const all = liveAll();
+    for (let k = 1; k <= all.length; k++) {
+      const j = (i + dir * k + all.length * k) % all.length;
+      if (all[j] && all[j].url) return j;
+    }
+    return -1;
+  }
+
+  // 横屏就算全屏：状态栏、导航栏一起藏，转回竖屏还回去。
+  // 手动转屏和按「全屏键」走同一条溜（用户 2026-12-13 提：横屏还看得见状态栏）
+  function syncLiveBars() {
+    const lp = $('#liveplay');
+    const pl = $('#player');
+    const liveOpen = !!(lp && lp.classList.contains('open'));
+    const playOpen = !!(pl && pl.classList.contains('open'));
+    const pv = pl ? $('video', pl) : null;
+    const land = window.innerWidth > window.innerHeight;
+    // 直播和点播播放器共用一个开关：横屏把状态栏、导航栏全藏起来；
+    // 点画面暂停时把栏放出来（用户要看时间/电量），继续播再藏回去
+    const want = land && (liveOpen || (playOpen && !(pv && pv.paused)));
+    const btn = $('#lpFs');
+    if (btn) btn.innerHTML = land ? ICO_SHRINK : ICO_FULL;
+    if (want === state.liveBars) return;
+    state.liveBars = want;
+    const n = window.LiteFlixNative;
+    if (n && n.setImmersive) { try { n.setImmersive(want ? 'on' : 'off'); } catch (e) { /* */ } }
+  }
+
+  function switchLive(i) {
+    const all = liveAll();
+    const ch = all[i];
+    if (!ch) return;
+    state.liveCh = i;
+    const n = $('#lpName');
+    const m = $('#lpMeta');
+    if (n) n.textContent = ch.name;
+    if (m) m.textContent = ch.group + ' · 直播';
+    const pb = $('#lpPage');
+    if (pb) pb.style.display = ch.page ? '' : 'none';
+    playLive(ch.url);
+    renderLiveSheet();
+  }
+
+  // 一个台连不上（报错或 10 秒还没出画面）就自动往后找，最多连着试 3 个
+  function liveFail() {
+    clearTimeout(state.liveTimer);
+    state.liveTimer = null;
+    state.liveTry = (state.liveTry || 0) + 1;
+    const next = stepStream(Number(state.liveCh), 1);
+    if (state.liveTry <= 3 && next >= 0) {
+      toast('这个台连不上，自动换下一个');
+      openLive(next, true);
+    } else {
+      const ch = liveAll()[state.liveCh];
+      toast(ch && ch.page ? '这个台连不上，可以点「官网」看' : '这个台连不上，换一个试试');
+    }
+  }
+
+  // 全屏键：竖屏 → 锁横屏，横屏 → 回竖屏；系统栏由 syncLiveBars 跟转屏结果自动收放
+  function toggleLiveFull() {
+    const land = window.innerWidth > window.innerHeight;
+    const n = window.LiteFlixNative;
+    if (n && n.setOrientation) { try { n.setOrientation(land ? 'portrait' : 'landscape'); } catch (e) { /* */ } }
+    // 面板和控件一起收起来，屏幕上只留画面
+    const sh = $('#lpSheet');
+    if (sh) sh.classList.remove('on');
+    liveUi(false);
+  }
+
+  function playLive(url) {
+    const v = $('#lvVideo');
+    if (!v) return;
+    destroyLive();
+    clearTimeout(state.liveTimer);
+    state.liveTimer = setTimeout(() => {
+      const vv = $('#lvVideo');
+      if (vv && vv.readyState < 2) liveFail();
+    }, 10000);
+    if (!(window.Hls && window.Hls.isSupported())) {
+      v.src = url;
+      v.addEventListener('playing', () => { clearTimeout(state.liveTimer); }, { once: true });
+      v.play().catch(() => {});
+      return;
+    }
+    const hls = new window.Hls({ maxBufferLength: 12, liveSyncDurationCount: 3 });
+    state.liveHls = hls;
+    hls.on(window.Hls.Events.ERROR, (evt, data) => {
+      if (!data || !data.fatal) return;
+      hls.destroy();
+      state.liveHls = null;
+      liveFail();
+    });
+    hls.loadSource(url);
+    hls.attachMedia(v);
+    hls.on(window.Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); });
+    v.addEventListener('playing', () => { clearTimeout(state.liveTimer); state.liveTimer = null; }, { once: true });
+  }
+
+  function destroyLive() {
+    clearTimeout(state.liveTimer);
+    state.liveTimer = null;
+    if (state.liveHls) { try { state.liveHls.destroy(); } catch (e) { /* */ } state.liveHls = null; }
+    const v = $('#lvVideo');
+    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* */ } }
+  }
+
+  function closeLive() {
+    destroyLive();
+    clearTimeout(state.lpUiTimer);
+    state.liveTry = 0;
+    state.liveCh = null;
+    const sh = $('#lpSheet');
+    if (sh) sh.classList.remove('on');
+    const ui = $('#lpUi');
+    if (ui) ui.classList.remove('on');
+    const box = $('#liveplay');
+    if (box) box.classList.remove('open');
+    // 退出直播无条件还原：方向交回系统、系统栏回来
+    const n = window.LiteFlixNative;
+    if (n && n.setOrientation) { try { n.setOrientation('free'); } catch (e) { /* */ } }
+    if (state.liveBars) {
+      state.liveBars = false;
+      if (n && n.setImmersive) { try { n.setImmersive('off'); } catch (e) { /* */ } }
+    }
+  }
+
+  /* ---------------- 启动 ---------------- */
+  function boot() {
+    REMOTE.boot();
+    render();
+    // 转屏后重新决定要不要藏系统栏（直播 / 点播播放器都算）
+    window.addEventListener('resize', () => syncLiveBars());
+    setTimeout(() => checkUpdate(false).catch(() => {}), 1200);
+    setTimeout(() => checkApk(true).catch(() => {}), 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})(typeof window !== 'undefined' ? window : globalThis);
