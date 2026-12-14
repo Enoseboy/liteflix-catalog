@@ -5,6 +5,12 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-14] Dot｜确认每日测活首次自动运行
+- 版本：2.7.1（仅文档，不发版）
+- 改动文件：`docs/TODO.md`、`docs/HANDOFF.md`、`docs/PROGRESS.md`。
+- 验证方式：GitHub Actions [probe-lists #3](https://github.com/Enoseboy/liteflix-catalog/actions/runs/49244583304)明确标记 `schedule` / `Success`，运行时长 1 分 48 秒；核对机器人提交 `c8157e0` 仅更新四份数据，未改 APK 或发布清单。改前后运行 `node --test tests/*.test.cjs`，项目口径 43 项通过。
+- 留给下一位：一次成功不等于准点或长期稳定，不改 cron；此验证不代表安卓真机实播已通过。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
