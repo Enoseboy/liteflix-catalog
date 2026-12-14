@@ -8,7 +8,7 @@
 ### [2026-12-15] Dot｜播放体验两项集成 QA
 - 版本：基于正式 2.7.1，在独立体验分支验证；不合并到 main、不发版。
 - 合并范围：草稿 PR #3 的暗色占位/手势按钮 + 草稿 PR #4 的播放与线路真实性。首帧由同一 video 的画面、进度确认后，才收起 App 自有提示；切换网页保留 iframe 实例隔离、可点击性和中性状态。缓存号单独为 v25。
-- 测试与后续：见[集成 QA Debug 记录](debug/2026-12-15-player-experience-qa-v1.0.md)。
+- 验证：隔离 CI、38 项 Node 回归、三尺寸合成浏览器夹具、小米真机并装/合成 HLS 实际解码/合成网页按钮测试通过。两旧包与网络设置保持不变；未发版。实测、模拟及未测边界见[集成 QA Debug 记录](debug/2026-12-15-player-experience-qa-v1.0.md)。
 
 ### [2026-12-15 00:46 UTC+8] Dot · 2.7.1 基线，播放状态校准（未发版）
 - 改动：`app/app.js`、`app/health.js`、`app/sw.js`、`tests/playback-health.test.cjs`、`docs/TODO.md`、`docs/PROGRESS.md`、`docs/DEBUG_PLAYBACK_HEALTH_2026-12-15.md`。
