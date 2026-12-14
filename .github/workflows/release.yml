@@ -1,10 +1,11 @@
 name: release
 
 # 触发方式
-#   1) 自动：往 main 推了 app/** 的改动 -> 版本号自动 +1（patch）后发版
-#   2) 手动：Actions -> release -> Run workflow（自定义版本号，比如升 minor）
+#   1) 自动：往 main 推了 app/** 的改动 -> 版本号补丁位 +1 后发版
+#   2) 手动：Actions -> release -> Run workflow（升 minor/major 时用）
 #   3) 打标签：git tag v2.8.0 && git push origin v2.8.0
-# 只改 sources.json / live.json / nurture.json / docs 不会发版。
+# 只改 sources.json / live.json / nurture.json / docs / tools 不会发版。
+# 版本与说明的算法在 scripts/release_version.py，改它不用动这个文件。
 
 on:
   push:
@@ -18,7 +19,7 @@ on:
         description: "版本号（如 2.8.0，不要带 v）"
         required: true
       notes:
-        description: "更新说明，用 | 分段可多行；留空则自动取最近的提交标题"
+        description: "更新说明，用 | 分段；留空则自动取最近的提交标题"
         required: false
         default: ""
 
@@ -33,6 +34,9 @@ jobs:
   build:
     runs-on: windows-latest
     if: ${{ !startsWith(github.event.head_commit.message, 'release ') }}
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,40 +64,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_NOTES: ${{ inputs.notes }}
-        run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            V="$INPUT_VERSION"
-          elif [ "$REF_TYPE" = "tag" ]; then
-            V="${REF_NAME#v}"
-          else
-            git fetch --no-tags origin main --depth=1 || true
-            if git show origin/main:latest.json > remote-latest.json 2>/dev/null; then
-              CUR=$(python -c "import json;print(json.load(open('remote-latest.json'))['version'])")
-            else
-              CUR=$(python -c "import json;print(json.load(open('latest.json'))['version'])")
-            fi
-            V=$(echo "$CUR" | awk -F. '{printf "%d.%d.%d", $1, $2, $3+1}')
-            echo "基准版本 $CUR -> $V"
-          fi
-
-          if [ -z "$V" ]; then echo "版本号为空"; exit 1; fi
-          CODE=$(echo "$V" | awk -F. '{printf "%d", $1*10000+$2*100+$3}')
-
-          if [ "$EVENT" = "workflow_dispatch" ] && [ -n "$INPUT_NOTES" ]; then
-            N="$INPUT_NOTES"
-          else
-            PREV=$(git log --grep='^release ' -n1 --format=%H || true)
-            if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="HEAD"; fi
-            N=$(git log $RANGE --pretty=format:'%s' -- app | grep -v '^release ' | head -8 | tr '\n' '|' || true)
-            if [ -z "$N" ]; then N="自动发版"; fi
-          fi
-
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "notes<<__END__" >> "$GITHUB_OUTPUT"
-          echo "$N" >> "$GITHUB_OUTPUT"
-          echo "__END__" >> "$GITHUB_OUTPUT"
-          echo "发版 $V（$CODE）：$N"
+        run: python scripts/release_version.py
 
       - name: 还原签名文件
         shell: bash
