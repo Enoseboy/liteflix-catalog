@@ -5,6 +5,11 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-15 UTC+8] Dot · 2.7.1 基线：打通离线片源验收
+- 改动：合并登记和三层验证两条草稿历史；新增 `tools/source_intake_qualification.py`、`tests/test_source_intake_qualification.py`、[交接及回归](debug/2026-12-15-source-intake-qualification.md)，保留两版历史日志。
+- 登记到证据按匿名 ID 关联，权利有效期、范围、样片或近期终端证据不对就不入候选评审；按提供方、源站和 CDN 识别重合故障组。只输出评审结果，不联网、不自动提升。
+- 验证：Python 36/36（登记 14、验证 11、串联 11），Node 外层 28/28、内层 15/15。线上 JSON、扫描器、App 和工作流未改；未做外站和真机验证。
+
 ### [2026-12-15 01:30 UTC+8] Dot · 2.7.1 基线：片源验证分层（离线草稿）
 - 改动：`tools/source_verification_shadow.py`、`tests/test_source_verification_shadow.py`、`docs/DEBUG_SOURCE_VERIFICATION_2026-12-15.md`、本日志。
 - 分开报告目录可查、HLS 清单/两分片前缀和安卓实播证据，避免 HTTP 200、m3u8 正常或合成数据冒充播放通过。命令默认不发任何请求，只读授权的本地证据。
