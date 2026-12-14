@@ -1,0 +1,83 @@
+name: LiteFlix Wi-Fi QA APK
+on:
+  push:
+    branches: [qa/wifi-only-playback]
+    paths: [.github/workflows/wifi-qa.yml]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: github.repository == 'Enoseboy/liteflix-catalog' && github.ref == 'refs/heads/qa/wifi-only-playback'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3a70809ea9dec03084abb11c7e2d04d48cb1cc56
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/*.test.cjs
+      - name: Isolate package and remove OTA in runner workspace
+        shell: python
+        run: |
+          from pathlib import Path
+          def cut(s, start, end, replacement=''):
+              i = s.index(start)
+              return s[:i] + replacement + s[s.index(end, i):]
+          m = Path('app/android/AndroidManifest.xml')
+          j = Path('app/android/src/app/liteflix/mobile/MainActivity.java')
+          a = Path('app/app.js')
+          x, y, z = [p.read_text(encoding='utf-8') for p in (m,j,a)]
+          x = x.replace('package="app.liteflix.mobile"', 'package="app.liteflix.mobile.wifiqa"')
+          x = x.replace('android:label="LiteFlix"', 'android:label="LiteFlix WiFi QA"')
+          x = x.replace('<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />', '')
+          y = y.replace('package app.liteflix.mobile;', 'package app.liteflix.mobile.wifiqa;')
+          y = cut(y, 'public void installUpdate(', 'public void openUrl(')
+          y = cut(y, 'private static final String INSTALL_ACTION', 'private static byte[] httpGet(')
+          y = cut(y, 'android.content.BroadcastReceiver installRx', 'setContentView(web);')
+          z = cut(z, 'const APK_FEED =', ';', 'const APK_FEED = null')
+          z = cut(z, 'async function checkApk(', 'function openPanel(', "async function checkApk(silent) { if (!silent) toast('WiFi QA: OTA disabled'); }\n  ")
+          z = cut(z, "case 'getapk':", "case 'about':")
+          if 'REQUEST_INSTALL' in x or 'PackageInstaller' in y or 'installUpdate' in y+z or '/main/latest.json' in z:
+              raise ValueError('OTA still enabled')
+          for p,s in zip((m,j,a),(x,y,z)):
+              p.write_text(s, encoding='utf-8')
+      - run: node --test tests/*.test.cjs
+      - name: Sign only with disposable QA key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ks = "$env:RUNNER_TEMP/qa.p12"
+          $pw = "$env:RUNNER_TEMP/qa.txt"
+          $sdk = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { $env:ANDROID_HOME }
+          $bt = "$sdk/build-tools/36.0.0"
+          try {
+            [IO.File]::WriteAllText($pw, [guid]::NewGuid().ToString('N'))
+            keytool -genkeypair -keystore $ks -storetype PKCS12 -storepass:file $pw -alias liteflix -keyalg RSA -keysize 2048 -validity 3 -dname 'CN=LiteFlix WiFi QA'
+            if ($LASTEXITCODE) { throw 'QA key creation failed' }
+            ./app/android/build.ps1 -Version 2.7.1-qa -VersionCode 20701 -KeyStore $ks -PassFile $pw -BuildTools 36.0.0 -Platform android-36
+            $apk = 'app/dist/LiteFlix-Android-v2.7.1-qa-TEST.apk'
+            $cert = & "$bt/apksigner.bat" verify --print-certs $apk
+            if ($LASTEXITCODE -or !($cert -match 'CN=LiteFlix WiFi QA') -or ($cert -match '1ca02f6a155fcfc4a07c6b980ad928edf8bd44cdb4dc39d67d46297610906a73')) { throw 'Not a QA signer' }
+            $cert | Select-String 'certificate SHA-256 digest'
+            $info = & "$bt/aapt.exe" dump badging $apk
+            if ($LASTEXITCODE -or !($info -match "^package: name='app[.]liteflix[.]mobile[.]wifiqa' versionCode='20701' versionName='2[.]7[.]1-qa'") -or !($info -match "^application-label:'LiteFlix WiFi QA'") -or ($info -match 'REQUEST_INSTALL_PACKAGES')) { throw 'Bad QA manifest' }
+            Get-FileHash $apk -Algorithm SHA256
+          } finally {
+            Remove-Item -LiteralPath $ks,$pw -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiteFlix-WiFi-QA-isolated
+          path: app/dist/LiteFlix-Android-v2.7.1-qa-TEST.apk
+          if-no-files-found: error
+          retention-days: 1
