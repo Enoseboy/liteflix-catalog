@@ -51,8 +51,14 @@
    "name": "金鹰",
    "api": "https://jyzyapi.com",
    "on": true
+  },
+  {
+   "id": "ffzy1-tv",
+   "name": "新站 ffzy1.tv",
+   "api": "https://ffzy1.tv",
+   "on": true
   }
  ],
  "fail": {},
- "checked": "2026-12-13 16:39 UTC"
+ "checked": "2026-12-14 08:29 UTC"
 }
