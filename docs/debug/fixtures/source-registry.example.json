@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "jellyfin-home",
+      "enabled": false,
+      "kind": "jellyfin",
+      "catalog_url": "https://media.example.com/jellyfin",
+      "execution_zone": "owner_network",
+      "rights": {
+        "basis": "owner_or_license",
+        "evidence_ref": "ref:example-placeholder",
+        "uses": [
+          "household",
+          "qa"
+        ],
+        "territories": [
+          "CN"
+        ],
+        "valid_through": null
+      }
+    },
+    {
+      "id": "emby-home",
+      "enabled": false,
+      "kind": "emby",
+      "catalog_url": "https://media.example.org/emby",
+      "execution_zone": "owner_network",
+      "rights": {
+        "basis": "owner_or_license",
+        "evidence_ref": "ref:example-placeholder",
+        "uses": [
+          "household",
+          "qa"
+        ],
+        "territories": [
+          "CN"
+        ],
+        "valid_through": null
+      }
+    },
+    {
+      "id": "official-catalog",
+      "enabled": false,
+      "kind": "official_partner_catalog",
+      "catalog_url": "https://partner.example.net/catalog",
+      "execution_zone": "approved_external",
+      "rights": {
+        "basis": "partner_license",
+        "evidence_ref": "ref:example-placeholder",
+        "uses": [
+          "household",
+          "qa"
+        ],
+        "territories": [
+          "CN"
+        ],
+        "valid_through": null
+      }
+    },
+    {
+      "id": "open-archive-qa",
+      "enabled": false,
+      "kind": "open_catalog",
+      "catalog_url": "https://archive.example.org/catalog",
+      "execution_zone": "approved_external",
+      "rights": {
+        "basis": "public_domain",
+        "evidence_ref": "ref:example-placeholder",
+        "uses": [
+          "qa"
+        ],
+        "territories": [
+          "CN"
+        ],
+        "valid_through": null
+      }
+    }
+  ]
+}
