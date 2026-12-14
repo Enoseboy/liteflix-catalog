@@ -6,6 +6,8 @@ param(
   [string]$KeyStore = '',
   [string]$PassFile = '',
   [string]$OutDir = '',
+  [string]$BuildTools = '',
+  [string]$Platform = '',
   [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
@@ -27,19 +29,37 @@ if (-not (Test-Path (Join-Path $JdkBin 'javac.exe'))) { throw "javac not found i
 $env:JAVA_HOME = Split-Path -Parent $JdkBin
 $env:PATH = "$JdkBin;$env:PATH"
 
-# highest build-tools that ships d8.bat
+# build-tools selection: need both d8.bat and aapt.exe (aapt1 is used for packaging,
+# so build-tools without it are skipped). -BuildTools pins a version, e.g. 36.0.0
 $btRoot = Join-Path $AndroidSdk 'build-tools'
 if (-not (Test-Path $btRoot)) { throw "build-tools missing under $AndroidSdk" }
-$tools = Get-ChildItem $btRoot -Directory |
-  Where-Object { Test-Path (Join-Path $_.FullName 'd8.bat') } |
-  Sort-Object { [version]$_.Name } -Descending |
+$bt = Get-ChildItem $btRoot -Directory |
+  Where-Object { (Test-Path (Join-Path $_.FullName 'd8.bat')) -and (Test-Path (Join-Path $_.FullName 'aapt.exe')) }
+if ($BuildTools) {
+  $bt = $bt | Where-Object { ($_.Name -eq $BuildTools) -or ($_.Name -like "$BuildTools.*") }
+}
+$tools = $bt | Sort-Object { [version]$_.Name } -Descending |
   Select-Object -First 1 -ExpandProperty FullName
-if (-not $tools) { throw 'no build-tools with d8.bat (install build-tools;36.0.0)' }
+if (-not $tools) {
+  $hint = if ($BuildTools) { " (requested: $BuildTools)" } else { '' }
+  throw "no build-tools with d8.bat and aapt.exe$hint"
+}
 
 # android.jar: sdkmanager layout is platforms/<ver>/android.jar,
 # the portable SDK may nest it as platforms/<ver>/<ver>/android.jar
-$jar = Get-ChildItem (Join-Path $AndroidSdk 'platforms') -Recurse -Filter 'android.jar' -ErrorAction SilentlyContinue |
-  Sort-Object Length -Descending | Select-Object -First 1 -ExpandProperty FullName
+# -Platform pins it, e.g. android-36; otherwise the largest jar on disk wins
+$platRoot = Join-Path $AndroidSdk 'platforms'
+$platDirs = if ($Platform) {
+  $p = Join-Path $platRoot $Platform
+  if (-not (Test-Path $p)) { throw "platform not found: $p" }
+  @(Get-Item $p)
+} else { @($platRoot) }
+$jar = $null
+foreach ($d in $platDirs) {
+  $j = Get-ChildItem $d -Recurse -Filter 'android.jar' -ErrorAction SilentlyContinue |
+    Sort-Object Length -Descending | Select-Object -First 1 -ExpandProperty FullName
+  if ($j) { $jar = $j; break }
+}
 if (-not $jar) { throw 'android.jar not found (install platforms;android-36)' }
 
 # --- version code: major*10000 + minor*100 + patch (monotonic, order-safe) ---
