@@ -40,10 +40,11 @@
   - `release.yml` 已建、两个 Secrets 已填；推 `app/**` 即自动发版（2.7.0 手动、2.7.1 推送触发均实测通过）
   - 未验证：`git tag v*` 触发这条还没真跑过
 
-- [x] **GitHub 每日测活保活（流水线已通，定时待观察）**
+- [x] **GitHub 每日测活保活（已验证首次定时触发，连续运行待观察）**
   - 已就位：`scripts/discover_sources.py`（找源+初筛）、`scripts/probe_sources.py`（点播）、`scripts/probe_live.py`（直播）、`scripts/nurture.py`（养源池），均在 `Enoseboy/liteflix-catalog`
   - `probe-lists.yml` 已建（用户 2026-12-14 00:32 网页提交）；手动 Run workflow 第 2 次成功，机器人生成 `chore: discover + probe` 提交
-  - **未验证**：`cron: "0 19 * * *"` 至今 0 次自然触发（截至 2026-12-14 10:15）。若再等一天仍为 0，考虑改成多次 cron 或换 workflow_dispatch + 本地定时
+  - **已验证**：2026-12-14 [第 3 次运行](https://github.com/Enoseboy/liteflix-catalog/actions/runs/49244583304)由 `schedule` 自动触发，`discover` 成功；对应 [机器人提交](https://github.com/Enoseboy/liteflix-catalog/commit/c8157e01e29c60507ae47a37e750ced29e57618b)只更新点播、直播、候选、养源四份数据。
+  - **仍待观察**：连续多个周期是否准点触发、出口差异下的测活结果是否稳定。只确认了首轮自然触发，不改 `cron: "0 19 * * *"`，也不据此判定真机播放正常。
   - 实测产出：直播 73 → 80 台，点播候选 3 个全不通、未误收；点播新收 `ffzy1.tv` 是候选池里唯一真活的
   - 想加新找源站点：改 `discover_sources.py` 顶部的 `UPSTREAMS`，或在 workflow 里加 `--url`
   - 规矩：点播连续 3 天不通才进池、直播连续 7 天；**不删**，搬进 `nurture.json` 每轮唤醒 25/20 个；官网频道（只有 page）永不挪动
