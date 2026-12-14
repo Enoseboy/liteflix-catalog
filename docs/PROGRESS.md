@@ -13,7 +13,8 @@
   - 版本号以**远端** `main` 的 `latest.json` 为基准（先 `git fetch origin main`），避免两个排队的运行算出同一个号；`concurrency` 仍串行
   - 更新说明自动生成：取上次 `release` 提交之后、`app/` 下的提交标题，最多 8 条，`|` 转换行；手动发版时可用 `notes` 覆盖
   - 跳过条件：提交标题以 `release ` 开头（机器人自己的发版提交）直接跳过；机器人用内置令牌推送本身不会再触发
-- 验证：待本轮 Actions 跑完核对 `latest.json` 与 `apk/LiteFlix-2.7.1.apk`
+- 验证：推 `app/android/build.ps1` 后 release 自动运行并成功（run 49222240209），产出 `2.7.1`（20701，484816 字节），`latest.json` 自动更新、说明自动取两条提交；CI 日志打印 `TOOLCHAIN build-tools=36.0.0 platform=android-36`；证书仍为 `1ca02f6a…06a73`，已 adb 覆盖安装到真机并启动正常
+- 顺带修的两处：`scripts/release_version.py` 取代 workflow 里的内联 bash（以后改算法不用再动 workflow）；删掉 `fetch --depth=1`，它会把手上的完整仓库改成浅克隆，导致更新说明只剩一条；`latest.json` 读写显式 UTF-8，避免 Windows 运行机 cp1252 崩（这是第一次自动运行失败的原因）
 - 留给下一位：`git tag v*` 触发尚未实测；改 workflow 文件与手动触发仍要网页操作（令牌缺 `Workflows`/`actions:write`）
 
 ### [2026-12-14 13:45] OpenBot
