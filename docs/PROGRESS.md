@@ -5,6 +5,16 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-14 13:45] OpenBot
+- 版本：2.7.0 **已由 CI 发布**（release #3 成功，484816 字节）
+- 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`、`tools/safe_edit.py`
+- 做了什么：
+  - 删掉 `android-actions/setup-android@v3`：它内部执行 `sdkmanager tools`，新版 cmdline-tools 已无 `tools` 包，必然失败；改用镜像自带 SDK（build-tools 36.0.0 / platforms android-36）
+  - `build.ps1` 新增 `-BuildTools` / `-Platform` 固定工具链；挑 build-tools 时要求同时存在 `d8.bat` 和 `aapt.exe`（打包和加 dex 用 aapt1），避免镜像升到不含 aapt1 的 37 时失败
+  - `safe_edit.py` 启动时把 stdout/stderr 设为 UTF-8：Windows 运行机默认 cp1252，打印中文体检结果会抛 `UnicodeEncodeError`，把整次构建判为失败（本地用 `PYTHONIOENCODING=cp1252` 复现）
+- 验证：CI 出包 484816 字节，与本机构建同尺寸；`aapt dump badging` = versionName `2.7.0` / versionCode `20700`；keytool 证书 SHA256 与 2.6.6 完全一致（`1ca02f6a…06a73`），可覆盖安装；`latest.json` 已指向 2.7.0
+- 留给下一位：令牌没有 `Workflows` 与 `actions:write` 权限，改 workflow 文件或手动触发发版仍需在网页操作；`git tag v2.8.0 && git push origin v2.8.0` 也能触发发版
+
 ### [2026-12-14 10:50] OpenBot
 - 版本：2.6.6（未发新版）；构建脚本改造 + 源码入库 + 发版自动化
 - 改了：`src/android/build.ps1`、`src/android/src/app/liteflix/mobile/MainActivity.java`（`appVersion()`）、`src/sw.js`、新增 `tools/ci_push_source.py`
