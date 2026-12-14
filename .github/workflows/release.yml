@@ -1,16 +1,16 @@
 name: release
 
-# 手动：Actions → release → Run workflow，填版本号
-# 自动：git tag v2.7.0 && git push origin v2.7.0
+# 手动: Actions -> release -> Run workflow（填版本号）
+# 自动: git tag v2.7.0 && git push origin v2.7.0
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号，例如 2.7.0（不要加 v）"
+        description: "版本号（如 2.7.0，不要带 v）"
         required: true
       notes:
-        description: "更新说明，用 | 分隔成多行"
+        description: "更新说明，用 | 分段可多行"
         required: false
         default: ""
   push:
@@ -34,10 +34,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
-
-      - name: 安装 SDK 组件
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: 检查 Android SDK
+        shell: pwsh
+        run: |
+          $sdk = $env:ANDROID_SDK_ROOT; if (-not $sdk) { $sdk = $env:ANDROID_HOME }
+          Write-Host "SDK = $sdk"
+          Get-ChildItem "$sdk\build-tools" -Directory | Select-Object -Expand Name
+          Get-ChildItem "$sdk\platforms" -Directory | Select-Object -Expand Name
 
       - name: 取版本号
         id: ver
@@ -60,7 +63,7 @@ jobs:
           KP: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KS" ] || [ -z "$KP" ]; then
-            echo "缺少 KEYSTORE_BASE64 / KEYSTORE_PASSWORD 两个仓库密钥"
+            echo "缺少 KEYSTORE_BASE64 / KEYSTORE_PASSWORD 仓库密钥"
             exit 1
           fi
           mkdir -p app/android/signing
@@ -69,7 +72,7 @@ jobs:
 
       - name: 构建
         shell: pwsh
-        run: ./app/android/build.ps1 -Version ${{ steps.ver.outputs.version }} -VersionCode ${{ steps.ver.outputs.code }} -Force
+        run: ./app/android/build.ps1 -Version ${{ steps.ver.outputs.version }} -VersionCode ${{ steps.ver.outputs.code }} -BuildTools 36.0.0 -Platform android-36 -Force
 
       - name: 归档 APK 并写 latest.json
         shell: bash
@@ -80,7 +83,7 @@ jobs:
           cp "app/dist/LiteFlix-Android-v$V-TEST.apk" "apk/LiteFlix-$V.apk"
           python scripts/make_latest.py --version "$V" --apk "apk/LiteFlix-$V.apk" --notes "$NOTES"
 
-      - name: 提交并发版
+      - name: 提交并推送
         shell: bash
         run: |
           rm -rf app/android/signing
@@ -88,14 +91,14 @@ jobs:
           git config user.email "liteflix-bot@users.noreply.github.com"
           git add apk latest.json
           if git diff --staged --quiet; then
-            echo "没有变化，跳过提交"
+            echo "没有变化，不提交"
             exit 0
           fi
           git commit -m "release ${{ steps.ver.outputs.version }}: APK + latest.json"
           git pull --rebase origin main
           git push
 
-      - name: 上传构建产物（留档，30 天）
+      - name: 上传构建产物（保留 30 天）
         uses: actions/upload-artifact@v4
         with:
           name: LiteFlix-${{ steps.ver.outputs.version }}
