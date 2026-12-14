@@ -7,6 +7,7 @@
     tmdbBase: 'https://api.themoviedb.org',
     tmdbProxy: '',          // 可填 {url} 模板，例如 https://my-cors.example/?{url}
     lang: 'zh-CN',
+    wifiOnly: false,        // 只限制在线播放，不影响本地缓存
     autoSkip: true,         // 线路 12 秒没加载出来自动换下一条
     probeOnOpen: true,      // 打开播放器前先探测线路可达性
     animeLine: true,        // 显示 videasy 动画线路
@@ -40,5 +41,11 @@
     return url;
   }
 
-  global.LiteFlixSettings = { get, set, reset, tmdbUrl, DEFAULT };
+  function canStream(bridge) {
+    if (get().wifiOnly !== true) return true;
+    try { return !!bridge && bridge.isPlaybackOnWifi() === true; }
+    catch { return false; }
+  }
+
+  global.LiteFlixSettings = { get, set, reset, tmdbUrl, canStream, DEFAULT };
 })(typeof window !== 'undefined' ? window : globalThis);

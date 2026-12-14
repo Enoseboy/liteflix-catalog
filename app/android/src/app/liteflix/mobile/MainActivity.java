@@ -3,6 +3,9 @@ package app.liteflix.mobile;
 import android.app.Activity;
 import android.os.Bundle;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.graphics.Color;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -66,6 +69,19 @@ public class MainActivity extends Activity {
                 android.util.Log.e("LiteFlixBridge", "save failed", e);
             }
         }
+        @android.webkit.JavascriptInterface
+        public boolean isPlaybackOnWifi() {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                Network active = cm == null ? null : cm.getActiveNetwork();
+                NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
+                return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        && !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
         @android.webkit.JavascriptInterface
         public String appVersion() {
             // read from the installed package so a CI-built APK never reports a stale number

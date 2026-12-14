@@ -5,6 +5,13 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-14] Dot｜仅 Wi‑Fi 播放
+- 版本：基于 2.7.1；功能分支验证，未发版。
+- 改动：`app/app.js`、`app/settings.js`、`app/sw.js`、`app/android/AndroidManifest.xml`、`MainActivity.java`、`tests/wifi-playback.test.cjs`、`docs/TODO.md`、本日志；不改根目录 JSON。
+- 默认关闭。开启后，安卓默认网络须明确为 Wi‑Fi；点播、网页线路和直播起播前检查，播放界面每秒检查一次，失去 Wi‑Fi 后释放 HLS 并清除网页播放器。离线缓存播放不受影响。官网仅在跳出 App 前检查，外部浏览器不受本开关控制；后台刷新和主动下载也不受本开关控制。
+- 验证：`node --test tests/*.test.cjs`（原 43 项及 6 项新增通过），`node --check app/app.js`，Android 36 SDK / JDK 21 编译 Java，`git diff --check`。
+- 待真机：用 CI 签名包验证 Wi‑Fi → 移动数据、VPN（无法确认承载时阻止）、关闭开关、离线缓存；轮询不是系统流量防火墙，不承诺切网瞬间零流量。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节

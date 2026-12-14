@@ -545,7 +545,34 @@
   }
 
   /* ---------------- 播放器 ---------------- */
+  let wifiWatch = null;
+  const WIFI_REQUIRED = '已开启仅 Wi‑Fi 播放，请连接 Wi‑Fi 后重试';
+
+  function allowOnlinePlayback() {
+    if (SET.canStream(nativeBridge())) return true;
+    toast(WIFI_REQUIRED);
+    return false;
+  }
+
+  function enforceWifiPlayback() {
+    if (SET.canStream(nativeBridge())) return;
+    const vod = $('#player.open #pframe');
+    const live = $('#liveplay.open');
+    if (vod) closePlayer();
+    if (live) closeLive();
+    if (vod || live) toast('Wi‑Fi 已断开，已停止在线播放');
+  }
+
+  function syncWifiWatch() {
+    const watch = SET.get().wifiOnly === true && ($('#player.open #pframe') || $('#liveplay.open'));
+    if (watch && wifiWatch === null) wifiWatch = setInterval(enforceWifiPlayback, 1000);
+    if (!watch && wifiWatch !== null) {
+      clearInterval(wifiWatch);
+      wifiWatch = null;
+    }
+  }
   function openPlayer(key, lineId, opts) {
+    if (!allowOnlinePlayback()) return;
     const m = mediaByKey(key);
     if (!m) return;
     if (m.date && m.date > L.today()) {
@@ -597,6 +624,7 @@
         <div class="p-empty">直连片源音画和进度都正常。画面停在播放键上就点一下。${hasWeb ? '冷门片会自动退到网页线路。' : ''}</div>
       </div>`;
     $('#player').classList.add('open');
+    syncWifiWatch();
     syncLiveBars();
     // 进来先把上一部片的播放器和状态清干净，否则 startDirect 会以为已经挂好了而直接返回
     destroyDirect();
@@ -681,6 +709,7 @@
   }
 
   async function startDirect(m, ctx, lines) {
+    if (!allowOnlinePlayback()) return;
     state.directPending = true;
     renderSrcChips();
     const web = lines && lines.length;
@@ -1385,6 +1414,8 @@
   }
 
   function mountDirect(m, res, ctx, seekTo) {
+    if (!allowOnlinePlayback()) return;
+    if (state.m !== m || !$('#player.open #pframe')) return;
     state.direct = res;
     state.directSite = res.site.id;
     clearTimeout(state.playTimer);
@@ -1610,6 +1641,7 @@
   }
 
   async function nextDirect(m, failed, ctx, opts) {
+    if (!allowOnlinePlayback()) return;
     if (failed && failed.site) state.directTried[failed.site.id] = true;
     if (state.direct) state.directTried[state.direct.site.id] = true;
     renderSrcChips();
@@ -1638,6 +1670,7 @@
   }
 
   async function switchDirect(siteId) {
+    if (!allowOnlinePlayback()) return;
     const m = state.m;
     if (!m) return;
     const ctx = { season: state.season, episode: state.episode };
@@ -1726,6 +1759,7 @@
       <div class="p-status ok" id="pStatus"><span class="dot"></span><span id="pMsg">正在读取本地文件…</span></div>
       <div class="p-body"><div class="p-empty">这一段存在手机里，不联网也能看。删掉缓存这里就打不开了。</div></div>`;
     $('#player').classList.add('open');
+    syncWifiWatch();
     const v = $('#pVideo');
     v.controls = false;
     mountControls($('#pWrap'), v);
@@ -1743,6 +1777,7 @@
   }
 
   function loadLine(m, line) {
+    if (!allowOnlinePlayback()) return;
     const frame = $('#pframe');
     if (!frame) return;
     destroyDirect();
@@ -1817,6 +1852,7 @@
     if (f) f.src = 'about:blank';
     $('#player').classList.remove('open');
     $('#player').innerHTML = '';
+    syncWifiWatch();
     state.m = null;
     if (SUBS.el) { SUBS.el.textContent = ''; SUBS.el.classList.add('hide'); }
     syncLiveBars();
@@ -1984,6 +2020,10 @@
       title = '播放与网络设置';
       body = `<div class="form">
         <div class="sec-t">播放</div>
+        ${typeof nativeBridge()?.isPlaybackOnWifi === 'function' ? `
+        <div class="switch"><div class="t" id="wifiOnlyLabel">仅 Wi‑Fi 播放<span>限制在线点播和直播，不影响离线缓存</span></div>
+          <button type="button" class="tog ${c.wifiOnly === true ? 'on' : ''}" role="switch" aria-labelledby="wifiOnlyLabel"
+            aria-checked="${c.wifiOnly === true}" data-act="tog" data-k="wifiOnly"></button></div>` : ''}
         <div class="switch"><div class="t">自动换线<span>12 秒没加载出来就自动切下一条</span></div>
           <div class="tog ${c.autoSkip !== false ? 'on' : ''}" data-act="tog" data-k="autoSkip"></div></div>
         <div class="switch"><div class="t">自动跳过广告<span>片源里夹带的 20 秒左右贴片，播到就跳过去</span></div>
@@ -2236,9 +2276,14 @@
       case 'exportfb': exportFeedback(); break;
       case 'tog': {
         const k = t.dataset.k;
-        const cur = SET.get()[k] !== false;
+        const cur = k === 'wifiOnly' ? SET.get().wifiOnly === true : SET.get()[k] !== false;
         SET.set({ [k]: !cur });
         t.classList.toggle('on', !cur);
+        if (k === 'wifiOnly') {
+          t.setAttribute('aria-checked', String(!cur));
+          enforceWifiPlayback();
+          syncWifiWatch();
+        }
         break;
       }
       case 'saveset': {
@@ -2439,6 +2484,7 @@
   // 央视 / 大卫视没有长期稳定的公开直链（官网用动态签名，几分钟就过期），
   // 这类频道只存官网直播页，点了交给系统浏览器，1080P 且不会失效。
   function openExternal(url) {
+    if (!allowOnlinePlayback()) return;
     if (!/^https:\/\//i.test(String(url || ''))) return;
     const n = window.LiteFlixNative;
     if (n && n.openLivePage) {
@@ -2448,12 +2494,14 @@
   }
 
   function openLive(i, keepTry) {
+    if (!allowOnlinePlayback()) return;
     const all = liveAll();
     if (!all[i]) return;
     if (!all[i].url && all[i].page) { openExternal(all[i].page); return; }
     const box = buildLiveShell();
     if (!keepTry) state.liveTry = 0;
     box.classList.add('open');
+    syncWifiWatch();
     switchLive(i);
     liveUi(true, true);
     syncLiveBars();
@@ -2531,6 +2579,7 @@
   }
 
   function playLive(url) {
+    if (!allowOnlinePlayback()) return;
     const v = $('#lvVideo');
     if (!v) return;
     destroyLive();
@@ -2578,6 +2627,7 @@
     if (ui) ui.classList.remove('on');
     const box = $('#liveplay');
     if (box) box.classList.remove('open');
+    syncWifiWatch();
     // 退出直播无条件还原：方向交回系统、系统栏回来
     const n = window.LiteFlixNative;
     if (n && n.setOrientation) { try { n.setOrientation('free'); } catch (e) { /* */ } }
@@ -2593,6 +2643,9 @@
     render();
     // 转屏后重新决定要不要藏系统栏（直播 / 点播播放器都算）
     window.addEventListener('resize', () => syncLiveBars());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) enforceWifiPlayback();
+    });
     setTimeout(() => checkUpdate(false).catch(() => {}), 1200);
     setTimeout(() => checkApk(true).catch(() => {}), 4500);
   }
