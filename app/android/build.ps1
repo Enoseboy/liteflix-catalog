@@ -61,6 +61,8 @@ foreach ($d in $platDirs) {
   if ($j) { $jar = $j; break }
 }
 if (-not $jar) { throw 'android.jar not found (install platforms;android-36)' }
+# one line so CI logs show exactly which toolchain built the apk
+Write-Host ("TOOLCHAIN build-tools=" + (Split-Path -Leaf $tools) + " platform=" + (Split-Path -Leaf (Split-Path -Parent $jar)) + " sdk=" + $AndroidSdk)
 
 # --- version code: major*10000 + minor*100 + patch (monotonic, order-safe) ---
 # CI always passes both: .github/workflows/release.yml bumps the patch part of
