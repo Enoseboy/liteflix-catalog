@@ -35,7 +35,10 @@
     season: 1,
     episode: 1,
     lineId: null,
-    loaded: false,
+    loaded: false, // iframe 文档事件，不是视频起播
+    requestId: 0,
+    verifiedSite: null,
+    failedSites: new Set(),
     playTimer: null,
     skipTried: {},
     direct: null,
@@ -50,7 +53,6 @@
     dlId: null,
     directPending: false,
     directTimer: null,
-    webPicked: false,
     online: [],
     onlineFor: '',
     liveGroup: '全部',
@@ -470,7 +472,7 @@
     const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
 
     const linesHtml = lines.map((l) => {
-      const st = H.get(l) || 'unknown';
+      const st = webDot(H.get(l));
       return `<button class="line" data-act="play" data-key="${m.key}" data-line="${l.id}">
         <b>${esc(shortLine(l.label))}</b>
         <div class="sub"><span class="q">${m.type === 'movie' ? '正片' : '第' + state.episode + '集'}</span>
@@ -510,7 +512,7 @@
         <button class="ic ${fav ? 'on' : ''}" data-act="fav" data-key="${m.key}">${ICON.heart}${fav ? '已收藏' : '收藏'}</button>
         <button class="ic ${dl ? 'on' : ''}" data-act="dl" data-key="${m.key}">${ICON.down}${dl ? '已缓存' : '缓存'}</button>
       </div>
-      <div class="sec-h"><h3>播放线路</h3><span class="r">${lines.length} 条可用</span></div>
+      <div class="sec-h"><h3>网页线路</h3><span class="r">${lines.length} 条可尝试</span></div>
       <div class="lines" id="dlines">${linesHtml}</div>
       <div class="sec-h"><h3>选集</h3><span class="r">${m.type === 'tv' ? (eps ? '共 ' + eps + ' 集' : '线路自带集数') : '正片'}</span></div>
       ${seasonsHtml}<div id="deps">${epHtml}</div>
@@ -520,11 +522,13 @@
     $('#detail').scrollTop = 0;
 
     // 后台探测线路，回来更新小圆点
+    const detailLines = $('#dlines');
     H.probeAll(lines, m, ctx).then((res) => {
+      if ($('#dlines') !== detailLines) return;
       $$('#dlines .line').forEach((btn) => {
         const id = btn.dataset.line;
         const dot = $('.h', btn);
-        if (dot && res[id]) dot.className = 'h ' + res[id];
+        if (dot && res[id]) dot.className = 'h ' + webDot(res[id]);
       });
     }).catch(() => {});
   }
@@ -545,6 +549,16 @@
   }
 
   /* ---------------- 播放器 ---------------- */
+  // App 自有 video 使用明确的暗底，避免依赖浏览器或 WebView 的默认视频海报。
+  const PLAYER_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'%3E%3Cpath fill='%230b0b10' d='M0 0h16v9H0z'/%3E%3C/svg%3E";
+
+  function setPlayerWaiting(text) {
+    const box = $('#pWait');
+    if (!box) return;
+    box.hidden = !text;
+    $('.p-wait-text', box).textContent = text || '';
+  }
+
   function openPlayer(key, lineId, opts) {
     const m = mediaByKey(key);
     if (!m) return;
@@ -577,7 +591,8 @@
         <div class="ttl">${esc(m.name)}<div class="sub" id="pSub">${typeName(m)} · ${m.year}${m.type === 'tv' ? ' · 第' + state.season + '季第' + state.episode + '集' : ''}</div></div>
         <button class="tb-btn" data-act="reload" aria-label="重载"><svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v6h-6"/></svg></button>
       </div>
-      <div class="p-frame" id="pStage"><iframe id="pframe" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
+      <div class="p-frame" id="pStage"><iframe id="pframe" title="网页播放器" class="hide" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>
+        <div class="p-wait" id="pWait" role="status" hidden><span class="p-wait-mark" aria-hidden="true"></span><span class="p-wait-text"></span></div></div>
       <div class="dp-q hide" id="pQ"></div>
       <div class="p-status" id="pStatus"><span class="dot"></span><span id="pMsg">正在准备播放…</span>
         <button class="act" data-act="${hasWeb ? 'nextline' : 'closePlayer'}">${hasWeb ? '换线路' : '返回'}</button></div>
@@ -587,14 +602,14 @@
           <b>${esc(s.name)}</b><div class="sub"><span class="h unknown"></span><span class="q">待解析</span></div></button>`).join('')}</div>
         ${hasWeb ? `<div class="sec-h"><h3>网页线路</h3><span class="r">第三方播放，手势管不到</span></div>
         <div class="lines" id="plines">${lines.map((l) => {
-          const st = H.get(l) || 'unknown';
+          const st = webDot(H.get(l));
           return `<button class="line ${l.id === line.id ? 'on' : ''}" data-act="line" data-id="${l.id}">
             <b>${esc(shortLine(l.label))}</b><div class="sub"><span class="h ${st}"></span>
             <span class="q">${m.type === 'movie' ? '正片' : '第' + state.episode + '集'}</span></div></button>`;
         }).join('')}</div>` : ''}
         <div class="sec-h"><h3>选集</h3><span class="r">${m.type === 'tv' ? '换集后自动重播' : '正片'}</span></div>
         <div id="peps">${epRow(m)}</div>
-        <div class="p-empty">直连片源音画和进度都正常。画面停在播放键上就点一下。${hasWeb ? '冷门片会自动退到网页线路。' : ''}</div>
+        <div class="p-empty">直连片源出画且进度前进后才亮绿灯。${hasWeb ? '冷门片会自动退到网页线路。' : ''}</div>
       </div>`;
     $('#player').classList.add('open');
     syncLiveBars();
@@ -602,16 +617,18 @@
     destroyDirect();
     state.direct = null;
     state.directTried = {};
+    state.failedSites.clear();
     state.directAll = [];
-    state.webPicked = false;
-    if (opts && opts.src === 'web' && line) loadLine(m, line);
+    if (line && (lineId || (opts && opts.src === 'web'))) loadLine(m, line);
     else startDirect(m, ctx, lines);
 
     if (hasWeb) {
+      const playerLines = $('#plines');
       H.probeAll(lines, m, ctx).then((res) => {
+        if ($('#plines') !== playerLines) return;
         $$('#plines .line').forEach((btn) => {
           const dot = $('.h', btn);
-          if (dot && res[btn.dataset.id]) dot.className = 'h ' + res[btn.dataset.id];
+          if (dot && res[btn.dataset.id]) dot.className = 'h ' + webDot(res[btn.dataset.id]);
         });
       }).catch(() => {});
     }
@@ -632,13 +649,25 @@
     const st = $('#pStatus');
     const msg = $('#pMsg');
     if (!st || !msg) return;
+    if (kind === 'fail') {
+      setPlayerWaiting('');
+      $$('.dp-kick').forEach((b) => b.remove());
+    }
     st.className = 'p-status' + (kind === 'ok' ? ' ok' : kind === 'fail' ? ' fail' : '');
     msg.textContent = text;
     const act = $('.act', st);
     if (act) { act.textContent = actLabel || '换线路'; act.dataset.act = actName || 'nextline'; }
   }
 
+  // 取消上一次的异步解析所有权。手选、换集、退出后旧任务不得再挂载播放器。
+  function newRequest() {
+    clearTimeout(state.directTimer);
+    state.directPending = false;
+    return ++state.requestId;
+  }
+
   function destroyDirect() {
+    state.verifiedSite = null;
     if (state.hls) { try { state.hls.destroy(); } catch (e) { /* */ } state.hls = null; }
     const v = $('#pVideo');
     if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* */ } v.remove(); }
@@ -650,6 +679,7 @@
   function hideFrame() {
     const f = $('#pframe');
     if (!f) return;
+    f.onload = null;
     f.src = 'about:blank';
     f.classList.add('hide');
   }
@@ -659,9 +689,14 @@
     if (f) f.classList.remove('hide');
   }
 
+  function webDot(status) {
+    return status === 'fail' || status === 'missing' ? status : 'unknown';
+  }
+
   function chipState(siteId) {
-    if (state.direct && state.direct.site.id === siteId) return 'ok';
-    if ((state.directAll || []).some((r) => r.site.id === siteId)) return 'ok';
+    if (state.failedSites.has(siteId)) return 'fail';
+    if (state.direct && state.direct.site.id === siteId && state.verifiedSite === siteId) return 'ok';
+    if ((state.directAll || []).some((r) => r.site.id === siteId)) return 'unknown';
     if (state.directTried[siteId]) return 'missing';
     return 'unknown';
   }
@@ -675,30 +710,34 @@
       const miss = !hit && state.directTried[s.id];
       return `<button class="line ${s.id === cur ? 'on' : ''}" data-act="src" data-id="${s.id}">
         <b>${esc(s.name)}</b><div class="sub"><span class="h ${chipState(s.id)}"></span>
-        <span class="q">${hit ? esc(String(hit.label || '直连').slice(0, 7)) : miss ? '无匹配' : '待解析'}</span></div></button>`;
+        <span class="q">${state.failedSites.has(s.id) ? '播放失败' : hit ? esc(String(hit.label || '直连').slice(0, 7)) : miss ? '无匹配' : '待解析'}</span></div></button>`;
     }).join('') + `<button class="line" data-act="webfirst"><b>网页线路</b>
       <div class="sub"><span class="h unknown"></span><span class="q">兜底</span></div></button>`;
   }
 
   async function startDirect(m, ctx, lines) {
+    const request = newRequest();
     state.directPending = true;
     renderSrcChips();
     const web = lines && lines.length;
+    setPlayerWaiting('正在连接片源');
     setStatus('', '正在解析直连片源（' + MAC.SITES.map((s) => s.name).join(' / ') + '）…',
       web ? '改用网页线路' : '关闭', web ? 'webfirst' : 'closePlayer');
     clearTimeout(state.directTimer);
     // 直连解析最多等 3 秒，超时先用网页线路顶上，谁先出来先用谁
     state.directTimer = setTimeout(() => {
-      if (!state.directPending || state.direct || state.loaded) return;
+      if (request !== state.requestId || !state.directPending || state.direct || state.loaded) return;
       if (state.m !== m) return;
       const line = H.firstUsable(lines, m, ctx) || lines[0];
-      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line); }
+      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line, true); }
     }, 3000);
     try {
       let res = null;
       if (state.directSite) res = await MAC.resolveOn(state.directSite, m, ctx).catch(() => null);
+      if (request !== state.requestId) return;
       if (!res) {
         const all = await MAC.resolve(m, ctx);
+        if (request !== state.requestId) return;
         if (all) { state.directAll = all.all.slice(); res = all.primary; }
       }
       state.directPending = false;
@@ -708,9 +747,9 @@
       if (!(state.directAll || []).some((r) => r.site.id === res.site.id)) state.directAll.push(res);
       if (state.direct) return;
       renderSrcChips();
-      if (state.webPicked) { toast('有直连片源，点「' + res.site.name + '」换成自有播放器'); return; }
       mountDirect(m, res, ctx);
     } catch (e) {
+      if (request !== state.requestId) return;
       state.directPending = false;
       clearTimeout(state.directTimer);
       if (state.m !== m) return;
@@ -1384,9 +1423,31 @@
     paint();
   }
 
+  // 解析清单、拿到 metadata、甚至 play() 成功都不能说明画面已动。
+  // 只检查当前 video：playing 后有图像尺寸、可用画面数据和自然前进的时间轴。
+  function observePlayback(v, current, report) {
+    let anchor = null, confirmed = false;
+    v.addEventListener('playing', () => { anchor = v.currentTime; });
+    v.addEventListener('seeked', () => { if (anchor !== null) anchor = v.currentTime; });
+    v.addEventListener('timeupdate', () => {
+      if (confirmed || anchor === null || !current() || v.paused || v.seeking || v.ended) return;
+      if (v.readyState < 2 || !(v.videoWidth > 0 && v.videoHeight > 0) || !(v.currentTime > anchor)) return;
+      confirmed = true;
+      report('playing');
+    });
+    ['pause', 'waiting', 'ended', 'error'].forEach((event) => v.addEventListener(event, () => {
+      anchor = null;
+      if ((!confirmed && event !== 'error' && event !== 'ended') || !current()) return;
+      confirmed = false;
+      report(event);
+    }));
+  }
+
   function mountDirect(m, res, ctx, seekTo) {
+    newRequest();
     state.direct = res;
     state.directSite = res.site.id;
+    state.failedSites.delete(res.site.id);
     clearTimeout(state.playTimer);
     hideFrame();
     destroyDirect();
@@ -1403,6 +1464,7 @@
     v.controls = false;
     v.autoplay = true;
     v.preload = 'auto';
+    v.poster = PLAYER_POSTER;
     v.setAttribute('aria-label', '直连播放器');
     wrap.appendChild(v);
     stage.appendChild(wrap);
@@ -1412,34 +1474,47 @@
 
     renderSrcChips();
     const who = res.site.name + ' · ' + String(res.label || 'm3u8');
+    setPlayerWaiting('正在加载画面');
     setStatus('', '直连 ' + who + ' 加载中…', '缓存本集', 'saveOffline');
 
-    const ok = () => {
-      setStatus('ok', '直连 ' + who + ' 播放中（自有播放器）', '缓存本集', 'saveOffline');
-      const p = $('#pQ');
-      if (p) p.classList.remove('hide');
+    const current = () => state.direct === res && $('#pVideo') === v;
+    const failed = () => {
+      if (!current()) return;
+      state.failedSites.add(res.site.id);
+      nextDirect(m, res, ctx);
     };
+    observePlayback(v, current, (event) => {
+      const playing = event === 'playing';
+      if (playing) {
+        removePlayButton();
+        setPlayerWaiting('');
+      }
+      state.verifiedSite = playing ? res.site.id : null;
+      if (playing) state.failedSites.delete(res.site.id);
+      if (event === 'error') state.failedSites.add(res.site.id);
+      renderSrcChips();
+      const status = { playing: '播放中', waiting: '缓冲中…', pause: '已暂停', ended: '已结束', error: '播放失败' };
+      setStatus(playing ? 'ok' : event === 'error' ? 'fail' : '', '直连 ' + who + ' ' + status[event], '缓存本集', 'saveOffline');
+    });
 
-    // 有些机器/切源后会拦住自动播放，给一个点一下就能起的遮罩，别让画面干停着
-    let overlay = null;
-    const removeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } };
-    const showOverlay = () => {
-      if (overlay || !document.body.contains(v)) return;
-      overlay = document.createElement('button');
-      overlay.className = 'dp-kick';
-      overlay.type = 'button';
-      overlay.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>点一下开始播放</span>';
-      overlay.onclick = () => { removeOverlay(); v.play().catch(() => {}); };
-      wrap.appendChild(overlay);
-      setStatus('', '直连 ' + who + '：点一下画面中间的播放键', '缓存本集', 'saveOffline');
+    // 只有自动播放被手势策略拦住时才显示按钮。加载慢/坏源保留自己的提示与换线。
+    let playButton = null;
+    const removePlayButton = () => { if (playButton) { playButton.remove(); playButton = null; } };
+    const showPlayButton = () => {
+      if ((playButton && playButton.isConnected) || !current() || !v.paused || v.error || $('#pStatus')?.classList.contains('fail')) return;
+      setPlayerWaiting('');
+      playButton = document.createElement('button');
+      playButton.className = 'dp-kick';
+      playButton.type = 'button';
+      playButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z"/></svg><span>播放</span>';
+      playButton.onclick = nudge;
+      wrap.appendChild(playButton);
+      setStatus('', '点「播放」开始观看', '缓存本集', 'saveOffline');
     };
     const nudge = () => {
-      if (!document.body.contains(v) || !v.paused) return;
-      v.play().then(removeOverlay).catch(showOverlay);
+      if (!current() || !v.paused || v.error) return;
+      v.play().catch((error) => { if (error && error.name === 'NotAllowedError') showPlayButton(); });
     };
-    v.addEventListener('loadeddata', nudge);
-    v.addEventListener('playing', () => { removeOverlay(); ok(); });
-    setTimeout(() => { if (v.paused) nudge(); }, 2500);
 
     // 缓冲监测：短时间反复缓冲，或一次缓冲超 8 秒，就自动换一家更稳的源
     const bornAt = Date.now();
@@ -1449,7 +1524,7 @@
     let stallTimer = null;
     let swFired = false;
     const swOnce = () => {
-      if (swFired) return;
+      if (swFired || !current()) return;
       if (!state.m || state.m.key !== m.key) return;
       // 片子还没真正播起来就别换（起播慢交给 hls 报错走 nextDirect），否则会拿 0 秒进度去换源
       if (v.currentTime < 8) return;
@@ -1499,15 +1574,16 @@
       });
       state.hls = hls;
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        if (!current()) return;
         if (seekTo > 0) { try { hls.startLoad(seekTo); } catch (e) { /* */ } }
         buildQuality(m, res, ctx);
-        v.play().catch(() => { /* 用户手动点 */ });
-        ok();
+        nudge();
       });
       // 广告：解析出区间后，播到里面就自动跳过去（不删分片，判错也不丢内容）
       state.ads = [];
       state.adSkips = 0;
       hls.on(window.Hls.Events.LEVEL_LOADED, (evt, data) => {
+        if (!current()) return;
         const found = adWindows(data && data.details);
         if (found.length) state.ads = found;
       });
@@ -1526,30 +1602,30 @@
       v.addEventListener('timeupdate', skipAd);
 
       hls.on(window.Hls.Events.LEVEL_SWITCHED, () => {
+        if (!current() || state.verifiedSite !== res.site.id || v.paused || v.seeking) return;
         const cur = $('#pQ .on');
-        if (cur && cur.dataset.l === '-1' && hls.levels[hls.currentLevel]) {
+        if (v.readyState >= 2 && cur && cur.dataset.l === '-1' && hls.levels[hls.currentLevel]) {
           const h = hls.levels[hls.currentLevel].height;
           setStatus('ok', '直连 ' + who + (h ? ' · ' + h + 'P' : '') + ' 播放中', '缓存本集', 'saveOffline');
         }
       });
       hls.on(window.Hls.Events.ERROR, (evt, data) => {
-        if (!data || !data.fatal) return;
-        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { nextDirect(m, res, ctx); } return; }
-        nextDirect(m, res, ctx);
+        if (!current() || !data || !data.fatal) return;
+        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { failed(); } return; }
+        failed();
       });
       hls.loadSource(res.url);
       hls.attachMedia(v);
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
       v.src = res.url;
-      v.play().catch(() => { /* 用户手动点 */ });
-      v.addEventListener('loadedmetadata', ok, { once: true });
+      nudge();
     } else {
       setStatus('fail', '这台设备不支持 HLS 直连，转网页线路…');
       nextDirect(m, res, ctx);
       return;
     }
 
-    v.addEventListener('error', () => { if (v.currentTime === 0) nextDirect(m, res, ctx); });
+    v.addEventListener('error', () => { if (v.currentTime === 0) failed(); });
   }
 
   // 标签上的画质，用来在自动换源时优先挑 “更好的那家”
@@ -1588,9 +1664,10 @@
 
     // 已经解析过的都不够好：再去现问最多两家没试过的
     const rest = MAC.SITES.filter((s) => !state.directTried[s.id] && s.id !== curId).slice(0, 2);
-    const got = (await Promise.all(rest.map((s) => MAC.resolveOn(s.id, m, ctx)
-      .then((r) => { state.directTried[s.id] = true; return r; })
-      .catch(() => { state.directTried[s.id] = true; return null; })))).filter(Boolean);
+    const request = state.requestId;
+    const got = (await Promise.all(rest.map((s) => MAC.resolveOn(s.id, m, ctx).catch(() => null)))).filter(Boolean);
+    if (request !== state.requestId) return;
+    rest.forEach((s) => { state.directTried[s.id] = true; });
     got.forEach((r) => { if (!state.directAll.some((x) => x.site.id === r.site.id)) state.directAll.push(r); });
     const freshGood = got.slice().sort(byQuality).find((r) => qualityRank(r.label) >= curRank);
     if (freshGood) { switchToSource(m, from, ctx, pos, freshGood); return; }
@@ -1610,14 +1687,15 @@
   }
 
   async function nextDirect(m, failed, ctx, opts) {
+    const request = newRequest();
     if (failed && failed.site) state.directTried[failed.site.id] = true;
     if (state.direct) state.directTried[state.direct.site.id] = true;
+    destroyDirect();
+    state.direct = null;
     renderSrcChips();
     const rest = MAC.SITES.filter((s) => !state.directTried[s.id]);
     if (!rest.length) {
       const why = opts && opts.why;
-      destroyDirect();
-      state.direct = null;
       showFrame();
       renderSrcChips();
       setStatus('fail', why ? why + '，直连都不行，转网页线路…' : '直连片源都试过了，转网页线路…');
@@ -1632,6 +1710,7 @@
     const why = opts && opts.why ? opts.why + '，' : '';
     setStatus('', why + '直连切到 ' + site.name + '…', '改用网页线路', 'webfirst');
     const res = await MAC.resolveOn(site.id, m, ctx).catch(() => null);
+    if (request !== state.requestId) return;
     if (!res) { nextDirect(m, { site: { id: site.id } }, ctx, opts); return; }
     if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
     mountDirect(m, res, ctx, opts && opts.seekTo);
@@ -1642,10 +1721,12 @@
     if (!m) return;
     const ctx = { season: state.season, episode: state.episode };
     if (state.direct && state.direct.site.id === siteId) return;
+    const request = newRequest();
     const known = (state.directAll || []).find((r) => r.site.id === siteId);
     if (known) { mountDirect(m, known, ctx); return; }
     setStatus('', '正在解析 ' + siteId + '…');
     const res = await MAC.resolveOn(siteId, m, ctx).catch(() => null);
+    if (request !== state.requestId) return;
     if (!res) { state.directTried[siteId] = true; renderSrcChips(); toast('这家没有这部片'); return; }
     if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
     mountDirect(m, res, ctx);
@@ -1654,7 +1735,6 @@
   function useWebLines() {
     const m = state.m;
     if (!m) return;
-    state.webPicked = true;
     const ctx = { season: state.season, episode: state.episode };
     destroyDirect();
     state.direct = null;
@@ -1714,6 +1794,7 @@
   }
 
   function openOfflinePlayer(it) {
+    newRequest();
     clearTimeout(state.playTimer);
     destroyDirect();
     state.m = null;
@@ -1722,19 +1803,24 @@
       <div class="p-head"><button class="icon-back" data-act="closePlayer">${ICON.back}</button>
         <div class="ttl">${esc(it.name || it.id)}<div class="sub">离线缓存 · ${mb(it.bytes)}</div></div></div>
       <div class="p-frame" id="pStage"><div class="dp-wrap" id="pWrap">
-        <video id="pVideo" class="dp-video" playsinline controls autoplay></video></div></div>
-      <div class="p-status ok" id="pStatus"><span class="dot"></span><span id="pMsg">正在读取本地文件…</span></div>
+        <video id="pVideo" class="dp-video" poster="${PLAYER_POSTER}" playsinline controls autoplay></video></div></div>
+      <div class="p-status" id="pStatus"><span class="dot"></span><span id="pMsg">正在读取本地文件…</span></div>
       <div class="p-body"><div class="p-empty">这一段存在手机里，不联网也能看。删掉缓存这里就打不开了。</div></div>`;
     $('#player').classList.add('open');
     const v = $('#pVideo');
     v.controls = false;
     mountControls($('#pWrap'), v);
     const url = 'https://offline.liteflix.local/' + encodeURIComponent(it.id) + '/index.m3u8';
+    const current = () => $('#pVideo') === v;
+    observePlayback(v, current, (event) => {
+      const status = { playing: '离线播放中，不联网', waiting: '正在读取本地文件…', pause: '已暂停', ended: '已结束', error: '缓存读取失败' };
+      setStatus(event === 'playing' ? 'ok' : event === 'error' ? 'fail' : '', status[event]);
+    });
     if (window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({ maxBufferLength: 24 });
       state.hls = hls;
-      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); setStatus('ok', '离线播放中，不联网'); });
-      hls.on(window.Hls.Events.ERROR, (e, d) => { if (d && d.fatal) setStatus('fail', '这个缓存读不出来：' + (d.details || d.type || '')); });
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { if (current()) v.play().catch(() => {}); });
+      hls.on(window.Hls.Events.ERROR, (e, d) => { if (current() && d && d.fatal) setStatus('fail', '这个缓存读不出来：' + (d.details || d.type || '')); });
       hls.loadSource(url);
       hls.attachMedia(v);
     } else {
@@ -1742,35 +1828,40 @@
     }
   }
 
-  function loadLine(m, line) {
-    const frame = $('#pframe');
-    if (!frame) return;
+  function loadLine(m, line, whileResolving) {
+    const oldFrame = $('#pframe');
+    if (!oldFrame) return;
+    if (!whileResolving) newRequest();
+    // 不复用正在导航的 iframe，避免旧文档的 load 误触新线路。
+    const frame = oldFrame.cloneNode(false);
+    oldFrame.onload = null;
     destroyDirect();
     state.direct = null;
-    showFrame();
+    setPlayerWaiting('');
     renderSrcChips();
     const ctx = { season: state.season, episode: state.episode };
     const url = LINES.urlFor(line, m, ctx);
     state.lineId = line.id;
     state.loaded = false;
-    const st = $('#pStatus'), msg = $('#pMsg');
-    if (st) { st.className = 'p-status'; }
-    if (msg) msg.textContent = '正在连接 ' + shortLine(line.label) + '…';
+    setStatus('', '正在连接 ' + shortLine(line.label) + '…');
     $$('#plines .line').forEach((b) => b.classList.toggle('on', b.dataset.id === line.id));
     const sub = $('#pSub');
     if (sub) sub.textContent = typeName(m) + ' · ' + m.year + (m.type === 'tv' ? ' · 第' + state.season + '季第' + state.episode + '集' : '');
+    const current = () => $('#pframe') === frame && !state.direct;
     frame.onload = () => {
+      if (!current()) return;
       state.loaded = true;
-      const s = $('#pStatus');
-      if (s) { s.className = 'p-status ok'; }
-      const m2 = $('#pMsg');
-      if (m2) m2.textContent = shortLine(line.label) + ' 已加载，若画面空白点一下中间播放键';
+      setStatus('', shortLine(line.label) + ' 网页已打开，播放未确认。无画面可换线路');
     };
-    try { frame.src = url; } catch { toast('这条线路地址拼不出来'); }
+    try {
+      frame.src = url;
+      oldFrame.replaceWith(frame);
+      showFrame();
+    } catch { toast('这条线路地址拼不出来'); return; }
 
     clearTimeout(state.playTimer);
     state.playTimer = setTimeout(() => {
-      if (state.loaded) return;
+      if (!current() || state.loaded) return;
       const skip = SET.get().autoSkip !== false;
       const s = $('#pStatus'), mm = $('#pMsg');
       if (s) s.className = 'p-status fail';
@@ -1809,12 +1900,11 @@
     clearTimeout(state.playTimer);
     clearInterval(state.dlTimer);
     state.dlTimer = null;
-    clearTimeout(state.directTimer);
-    state.directPending = false;
+    newRequest();
     destroyDirect();
     state.direct = null;
     const f = $('#pframe');
-    if (f) f.src = 'about:blank';
+    if (f) { f.onload = null; f.src = 'about:blank'; }
     $('#player').classList.remove('open');
     $('#player').innerHTML = '';
     state.m = null;
@@ -1984,7 +2074,7 @@
       title = '播放与网络设置';
       body = `<div class="form">
         <div class="sec-t">播放</div>
-        <div class="switch"><div class="t">自动换线<span>12 秒没加载出来就自动切下一条</span></div>
+        <div class="switch"><div class="t">自动换线<span>网页 12 秒没加载就换线，不代表已出画</span></div>
           <div class="tog ${c.autoSkip !== false ? 'on' : ''}" data-act="tog" data-k="autoSkip"></div></div>
         <div class="switch"><div class="t">自动跳过广告<span>片源里夹带的 20 秒左右贴片，播到就跳过去</span></div>
           <div class="tog ${c.skipAds !== false ? 'on' : ''}" data-act="tog" data-k="skipAds"></div></div>
@@ -2064,7 +2154,7 @@
       case 'line': {
         const m = state.m;
         const line = LINES.order().find((l) => l.id === t.dataset.id);
-        if (m && line) { state.webPicked = true; loadLine(m, line); }
+        if (m && line) loadLine(m, line);
         break;
       }
       case 'nextline': {
@@ -2370,7 +2460,7 @@
     if (box.dataset.built === '1') return box;
     box.dataset.built = '1';
     box.innerHTML = `
-      <div class="lp-stage" data-act="ltoggle"><video id="lvVideo" playsinline autoplay></video></div>
+      <div class="lp-stage" data-act="ltoggle"><video id="lvVideo" poster="${PLAYER_POSTER}" playsinline autoplay></video></div>
       <div class="lp-ui" id="lpUi">
         <div class="lp-head">
           <button class="icon-back" data-act="lclose" aria-label="退出直播">${ICON.back}</button>

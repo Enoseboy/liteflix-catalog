@@ -5,6 +5,22 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-15] Dot｜播放体验两项集成 QA
+- 版本：基于正式 2.7.1，在独立体验分支验证；不合并到 main、不发版。
+- 合并范围：草稿 PR #3 的暗色占位/手势按钮 + 草稿 PR #4 的播放与线路真实性。首帧由同一 video 的画面、进度确认后，才收起 App 自有提示；切换网页保留 iframe 实例隔离、可点击性和中性状态。缓存号单独为 v25。
+- 测试与后续：见[集成 QA Debug 记录](debug/2026-12-15-player-experience-qa-v1.0.md)。
+
+### [2026-12-15 00:46 UTC+8] Dot · 2.7.1 基线，播放状态校准（未发版）
+- 改动：`app/app.js`、`app/health.js`、`app/sw.js`、`tests/playback-health.test.cjs`、`docs/TODO.md`、`docs/PROGRESS.md`、`docs/DEBUG_PLAYBACK_HEALTH_2026-12-15.md`。
+- 网址只是候选，网页只确认加载；直连与离线依当前视频事件和进度确认。修复详情手选线路被忽略、旧回调覆盖新状态，失败可重试。
+- 验证：`node --test tests/*.test.cjs` 外层 28→38 全绿，内层 15 全绿；新增 10 个合成用例。未测外站、真机或长期稳定性，未改线上 JSON。
+- 接力：见 [复现、统计口径及合并注意事项](DEBUG_PLAYBACK_HEALTH_2026-12-15.md)。与加载层改动协调合并，先隔离验证再决定发版。
+
+### [2026-12-15] Dot｜点播等待与播放按钮
+- 版本：基于 2.7.1 的独立功能分支；未打包、未发版。
+- 改动：`app/index.html`、`app/app.js`、`app/sw.js`、本日志及[调试记录与截图](debug/2026-12-15-player-loading-v1.0.md)。暗色小状态和 44px 高手势按钮，未改源或网页内部样式。
+- 验证：Node 回归与三种视口的浏览器合成夹具通过。留待真机对照实际白底来源、远端播放与换线体验。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
