@@ -63,6 +63,8 @@ foreach ($d in $platDirs) {
 if (-not $jar) { throw 'android.jar not found (install platforms;android-36)' }
 
 # --- version code: major*10000 + minor*100 + patch (monotonic, order-safe) ---
+# CI always passes both: .github/workflows/release.yml bumps the patch part of
+# latest.json and rebuilds on every push that touches app/ (manual run for minor).
 if ($VersionCode -le 0) {
   $p = $Version.TrimStart('v').Split('.')
   while ($p.Count -lt 3) { $p += '0' }

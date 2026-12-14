@@ -5,6 +5,17 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-14 13:55] OpenBot
+- 版本：2.7.1（本条提交触发自动发版验证）
+- 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
+- 做了什么：
+  - 发版改为**推送即发版**：`main` 上有 `app/**` 改动就自动发，版本号取 `latest.json` 补丁位 +1；`sources.json`/`live.json`/`candidates.json`/`nurture.json`/`docs`/`tools` 的改动只推送不发版
+  - 版本号以**远端** `main` 的 `latest.json` 为基准（先 `git fetch origin main`），避免两个排队的运行算出同一个号；`concurrency` 仍串行
+  - 更新说明自动生成：取上次 `release` 提交之后、`app/` 下的提交标题，最多 8 条，`|` 转换行；手动发版时可用 `notes` 覆盖
+  - 跳过条件：提交标题以 `release ` 开头（机器人自己的发版提交）直接跳过；机器人用内置令牌推送本身不会再触发
+- 验证：待本轮 Actions 跑完核对 `latest.json` 与 `apk/LiteFlix-2.7.1.apk`
+- 留给下一位：`git tag v*` 触发尚未实测；改 workflow 文件与手动触发仍要网页操作（令牌缺 `Workflows`/`actions:write`）
+
 ### [2026-12-14 13:45] OpenBot
 - 版本：2.7.0 **已由 CI 发布**（release #3 成功，484816 字节）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`、`tools/safe_edit.py`

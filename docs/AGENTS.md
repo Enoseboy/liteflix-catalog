@@ -57,8 +57,10 @@ pwsh app/android/build.ps1 -Version 2.7.0 -Force     # 覆盖同名产物
 
 CI 工作流 `.github/workflows/release.yml` 负责构建、签名、上传、写 `latest.json`：
 
-- 手动：Actions → release → Run workflow → 填版本号（不加 `v`）
-- 自动：`git tag v2.7.0 && git push origin v2.7.0`
+- **自动（默认）**：往 `main` 推 `app/**` 的改动（网页 JS/HTML、安卓壳、`build.ps1`）→ 版本号取 `latest.json` 的补丁位 +1，自动构建签名并发版。更新说明自动取上次发版后 `app/` 下的提交标题（最多 8 条）
+- 手动：Actions → release → Run workflow → 填版本号（不加 `v`），升 minor/major 时用这条
+- 打标签：`git tag v2.8.0 && git push origin v2.8.0`
+- **不会触发的**：`sources.json`、`live.json`、`candidates.json`、`nurture.json`（每日测活流水线改这些）、`docs/`、`tools/`、`.github/`。改这些只推送，不发版
 
 两条硬规则：
 
