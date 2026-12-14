@@ -63,7 +63,11 @@ if (-not (Test-Path -LiteralPath $PassFile)) { throw "keystore password file mis
 
 $work = "$root\build"
 $out = if ($OutDir) { $OutDir } else { "$project\dist" }
-New-Item -ItemType Directory -Force -Path "$work\classes", "$work\dex", "$root\assets", "$root\res\drawable", $out | Out-Null
+New-Item -ItemType Directory -Force -Path "$work\classes", "$work\dex", "$root\res\drawable", $out | Out-Null
+# assets is generated: wipe it so dead files from older builds never ship
+$assets = Join-Path $root 'assets'
+if (Test-Path $assets) { Remove-Item $assets -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $assets | Out-Null
 
 # Source guard (added after the 2026-12-13 truncated-source incident):
 # snapshot + integrity check before every build. ASCII only on purpose:
@@ -84,8 +88,8 @@ $man = [regex]::Replace($man, 'android:versionCode="[^"]*"', ('android:versionCo
 $man = [regex]::Replace($man, 'android:versionName="[^"]*"', ('android:versionName="' + $Version + '"'))
 [IO.File]::WriteAllText($manifest, $man, (New-Object System.Text.UTF8Encoding($false)))
 $webFiles = @('index.html','icon.svg','manifest.webmanifest','sw.js','catalog-data.js','library.js','store.js','remote.js','app.js','settings.js','source-lines.js','health.js','mac-source.js','live.js','hls.min.js','qa.html','qa.mp4')
-foreach ($f in $webFiles) { $src = Join-Path $project $f; if (Test-Path $src) { Copy-Item $src "$root\assets" -Force } else { Write-Host "skip (missing): $f" } }
-& "$tools\aapt.exe" package -f -M $manifest -S "$root\res" -A "$root\assets" -I $jar -F "$work\resources.apk"
+foreach ($f in $webFiles) { $src = Join-Path $project $f; if (Test-Path $src) { Copy-Item $src $assets -Force } else { Write-Host "skip (missing): $f" } }
+& "$tools\aapt.exe" package -f -M $manifest -S "$root\res" -A $assets -I $jar -F "$work\resources.apk"
 if ($LASTEXITCODE -ne 0) { throw 'aapt failed' }
 $sources = Get-ChildItem "$root\src" -Recurse -Filter *.java | ForEach-Object FullName
 & "$JdkBin\javac.exe" -source 8 -target 8 -nowarn -cp $jar -d "$work\classes" $sources

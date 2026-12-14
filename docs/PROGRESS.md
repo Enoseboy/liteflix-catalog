@@ -15,6 +15,8 @@
   - `sw.js` 缓存清单补上 `live.js`，`CACHE` 升 v22，离线壳测试转绿
   - 源码整体进仓库 `app/`，文档进 `docs/`，`tools/` 放本地脚本；`TMDB_KEY` 改成环境变量，仓库里不再有真实 key
   - 新增 `.github/workflows/release.yml`（未提交，令牌无 workflows 权限）：windows runner + JDK21 + SDK36 + 两个 Secrets → 构建 → `scripts/make_latest.py` → 提交
+  - 发现并修掉两个构建侧问题：`assets/` 目录从不清理，历史遗留的 `catalog.js`、`direct-player.js`、`source-catalog.js` 一直被塞进包（每个包多 20KB 死代码）；`safe_edit.py` 的源码根写死 `src/`，仓库布局下体检直接失败
+  - `safe_edit.py` 改为自动识别 `app/` 或 `src/`，`node` 用 `shutil.which` 取绝对路径（沙箱里 `shell=True` 会报 WinError 740）
 - 验证：`build.ps1 -Version 9.9.9` 通过，`aapt dump badging` 显示 `versionCode=90909 versionName=9.9.9`，`apksigner` 指纹仍是 `1ca02f6a…06a73`；测试 42/42 全绿；测试包已删
 - 留给下一位：workflow 文件要网页建一次；`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD` 待填；每日流水线定时触发仍是 0 次
 

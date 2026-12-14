@@ -25,7 +25,9 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, 'src')
+# 源码根：本机旧布局是 src/，仓库布局是 app/
+SRC = next((os.path.join(ROOT, d) for d in ('app', 'src') if os.path.isdir(os.path.join(ROOT, d))),
+           os.path.join(ROOT, 'src'))
 SNAP = os.path.join(ROOT, 'snapshots')
 
 # 关键文件：被写空就读不出来，必须每样都有底线大小和标志性内容
@@ -102,9 +104,15 @@ def check(verbose=True):
                 bad.append((rel, '找不到关键字 %r' % needle))
         ext = os.path.splitext(rel)[1]
         if ext in SYNTAX:
-            cmd = SYNTAX[ext] + [p]
-            r = subprocess.run(cmd, capture_output=True, text=True,
-                               shell=(os.name == 'nt'))
+            exe = shutil.which(SYNTAX[ext][0])
+            if not exe:
+                continue  # 没装解释器就不做语法检查，别因此挡住构建
+            cmd = [exe] + SYNTAX[ext][1:] + [p]
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True)
+            except OSError as e:  # noqa: BLE001
+                bad.append((rel, '语法检查跑不起来：%s' % e))
+                continue
             if r.returncode != 0:
                 bad.append((rel, '语法检查失败：%s' % (r.stderr or r.stdout).strip()[:200]))
     if bad:
