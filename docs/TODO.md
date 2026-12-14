@@ -36,10 +36,9 @@
 
 ## 排队中
 
-- [ ] **发版还差两步（用户操作）**
-  - 建 `.github/workflows/release.yml`（App 令牌无 workflows 权限，只能网页建；内容在 `dist/release.yml`）
-  - 填两个仓库 Secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`（base64 在 `tmp/keystore.b64.txt`，密码在 `src/android/signing/password.txt`）
-  - 弄完在 Actions → release → Run workflow 跑一次 2.6.7 验证；跑通后本地 `publish_update.py` 就可以退休了
+- [x] **发版流水线（2026-12-14 完成）**
+  - `release.yml` 已建、两个 Secrets 已填；推 `app/**` 即自动发版（2.7.0 手动、2.7.1 推送触发均实测通过）
+  - 未验证：`git tag v*` 触发这条还没真跑过
 
 - [x] **GitHub 每日测活保活（流水线已通，定时待观察）**
   - 已就位：`scripts/discover_sources.py`（找源+初筛）、`scripts/probe_sources.py`（点播）、`scripts/probe_live.py`（直播）、`scripts/nurture.py`（养源池），均在 `Enoseboy/liteflix-catalog`
