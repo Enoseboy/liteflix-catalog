@@ -1,7 +1,7 @@
 {
-  "version": "2.7.0",
+  "version": "2.7.1",
   "size": 484816,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.0.apk",
-  "notes": "发版改由 GitHub Actions 自动构建，不再手动上传\n版本号改为读取安装包自身，升级后不会再反复提示更新\n清掉 3 个废弃脚本，安装包 505KB → 485KB\n修复离线状态打开直播页白屏",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.1.apk",
+  "notes": "chore: 构建日志打印实际使用的工具链版本\nchore: 发版改为推送即发版（app/** 改动自动 +1 补丁位）",
   "updated": "2026-12-14"
 }
