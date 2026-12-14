@@ -37,6 +37,7 @@ app/                      源码根（构建时 $project）
     signing/              签名文件，**不进仓库**
 tools/                    本地脚本（发布、找源、测活、源码防呆、真机调试）
 scripts/                  CI 脚本（每日找源测活、写 latest.json）
+tests/                    node --test 单元测试（改 app/ 前后跑一遍）
 docs/                     本文件、交接、待办、日志
 apk/                      历史发布包
 ```
@@ -52,6 +53,7 @@ pwsh app/android/build.ps1 -Version 2.7.0 -Force     # 覆盖同名产物
 - 清单里的 `versionName/versionCode` 由脚本替换到临时清单，**源码里的旧版本号不用动，也不要去动**
 - `appVersion()` 桥在运行时读已装包的信息，改版本号不需要改 Java
 - 构建前会自动跑 `tools/safe_edit.py` 体检，关键源文件为空会直接中止
+- 新克隆的仓库**打不出包**：签名文件与密码不在仓库里（`app/android/signing/`）。本地只跑测试，出包交给 CI 或仓库 owner，别把 keystore 带进新环境
 
 ## 4. 发版
 
@@ -60,7 +62,7 @@ CI 工作流 `.github/workflows/release.yml` 负责构建、签名、上传、�
 - **自动（默认）**：往 `main` 推 `app/**` 的改动（网页 JS/HTML、安卓壳、`build.ps1`）→ 版本号取 `latest.json` 的补丁位 +1，自动构建签名并发版。更新说明自动取上次发版后 `app/` 下的提交标题（最多 8 条）
 - 手动：Actions → release → Run workflow → 填版本号（不加 `v`），升 minor/major 时用这条
 - 打标签：`git tag v2.8.0 && git push origin v2.8.0`
-- **不会触发的**：`sources.json`、`live.json`、`candidates.json`、`nurture.json`（每日测活流水线改这些）、`docs/`、`tools/`、`.github/`。改这些只推送，不发版
+- **不会触发的**：`sources.json`、`live.json`、`candidates.json`、`nurture.json`（每日测活流水线改这些）、`docs/`、`tools/`、`tests/`、`.github/`。改这些只推送，不发版
 
 两条硬规则：
 
@@ -89,16 +91,18 @@ App 端版本比较是 `Number(version.replace(/\D/g,''))`，所以**别用 `2.6
 - PowerShell 脚本按 ANSI 读文件，**build.ps1 里只能写 ASCII 注释**
 - 改文件先读再写；历史上出现过「用写模式打开同一文件再读」导致源文件被截成 0 字节的事故，`tools/safe_edit.py` 就是为它加的
 - 网页线路（第三方 iframe 播放器）拿不到画面控制权，比例、字幕、手势都只能作用于直连片源
-- 测试：在 `app/` 目录下逐个跑，别用 `node --test app/`
+- 测试：仓库根目录一条命令，不需要 SDK 和签名
 
 ```bash
-cd app && for f in *.test.cjs; do node "$f"; done
+node --test tests/*.test.cjs     # 43 项
 ```
 
 ## 7. 多 Agent 协作
 
 - **主分支始终可构建**。开发走 `feat/<主题>` 分支，PR 合并前至少跑一遍上面那组测试
 - 一个功能的改动尽量只碰一个模块，减少并行冲突
+- **推 `app/**` 等于直接发版**。没验证完的改动先放 `feat/` 分支；确实要推 `main` 又不想发版，提交信息里写 `[skip ci]`
+- 改 `.github/workflows/` 只能由仓库 owner 在网页提交（机器人令牌没有 Workflows 权限）
 - **改完必须更新 `docs/PROGRESS.md` 顶部**：日期、版本、改了哪些文件、验证方式、留给下一位的坑
 - 需求、待办、结论写进 `docs/TODO.md`，别只留在对话里
 - 不要在没验证的情况下改 `sources.json` / `live.json` 的结构，那会直接打到所有用户的手机上

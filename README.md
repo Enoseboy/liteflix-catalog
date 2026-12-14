@@ -17,6 +17,7 @@ app/                     应用源码，构建时整体打进 APK 的 assets/
   android/               Java 壳、清单、图标、build.ps1
 tools/                   本地工具：找源、测活、发布、源码防呆、真机调试
 scripts/                 CI 用：每日找源测活（probe-lists）、发版写 latest.json
+tests/                   node --test 单元测试，不需要 SDK 和签名
 docs/                    协作规范、交接说明、待办、变更日志
 apk/                     已发布的历史 APK
 sources.json             点播采集站清单（App 热更新读取）
@@ -48,12 +49,19 @@ pwsh app/android/build.ps1 -Version 2.7.0
 
 ## 发版
 
-两条路，产物一样（`apk/LiteFlix-<版本>.apk` + `latest.json`）：
+**推 `app/**` 进 `main` 就发版**，补丁位自动 +1（2.7.1 → 2.7.2），不用点按钮：
 
-- **GitHub Actions 一键**：Actions → release → Run workflow → 填版本号
-- **打标签自动**：`git tag v2.7.0 && git push origin v2.7.0`
+| 触发 | 结果 |
+|---|---|
+| 推 `app/**`（界面 JS/HTML、Java 壳、`build.ps1`） | 自动构建、签名、写 `latest.json`、提交 `apk/` |
+| 推 `sources.json` / `live.json` / `candidates.json` / `nurture.json` / `docs/` / `tools/` / `tests/` | 只推送，不发版 |
+| Actions → release → Run workflow，填版本号 | 升 minor / major 用（如 2.8.0） |
+| `git tag v2.8.0 && git push origin v2.8.0` | 按 tag 版本发版 |
+| 提交信息含 `[skip ci]` | 跳过所有工作流，不发版 |
 
-CI 需要两个仓库密钥：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`。**签名文件本身永远不进仓库。**
+产物是 `apk/LiteFlix-<版本>.apk` + `latest.json`。CI 用仓库密钥 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD` 还原签名，**签名文件本身永远不进仓库**。
+
+调试期连续推会连跳版本、手机每次都会提示，所以攒成一次推，或者先推 `feat/` 分支。
 
 ## 数据管道（每天北京时间 03:00）
 
@@ -65,4 +73,14 @@ discover_sources.py  →  candidates.json  →  probe_*.py  →  sources.json / 
 
 ## 接手开发
 
+```bash
+git clone https://github.com/Enoseboy/liteflix-catalog.git
+cd liteflix-catalog
+node --test tests/*.test.cjs     # 43 项，不需要 SDK 和签名
+```
+
 先读 `docs/AGENTS.md`（协作契约），再读 `docs/HANDOFF.md`（架构、契约、坑），改完在 `docs/PROGRESS.md` 记一笔。
+
+- 开发走 `feat/<主题>` 分支 + PR，`main` 始终可构建
+- 本地打 APK 需要签名文件（不在仓库里），新接手的人**只用 CI 出包**，别去要 keystore
+- 改 `.github/workflows/` 要仓库 owner 在网页操作（机器人令牌没有 Workflows 权限）
