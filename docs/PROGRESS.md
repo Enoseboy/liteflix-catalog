@@ -5,6 +5,12 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-15] LiteFlix 2.7.1 · feat/source-discovery-pipeline（草稿）
+- 基线 `5adaf32`。修改 `scripts/discover_sources.py`、`scripts/probe_sources.py`、`scripts/probe_live.py`、`tests/test_source_pipeline.py`、`docs/PROGRESS.md`、`docs/TODO.md`、[脱敏实测报告](debug/2026-12-15-source-pipeline.md)。不改 App、工作流、签名、线上清单。
+- 结构化多仓、持久登记与独立轮转、点播/直播共享严格 HLS 验收、同名直播替换。旧命令可用，未核准入口只登记指纹。
+- 验证：改前改后 `node --test tests/*.test.cjs` 外层 28/28 + 内层 15/15；`python -B -m unittest discover -s tests -p 'test*.py'` 22/22。两次临时目录发现均 12/12 上游解析，新增 41 点播和 10 直播指纹；两个 probe 用 `--dry`。
+- 风险：未核准真实媒体，不宣称新增可播源。授权表默认空，合并前需核实授权、确认活跃站测量范围和真机表现；否则现有未核准站的测活会暂停。详见报告。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
