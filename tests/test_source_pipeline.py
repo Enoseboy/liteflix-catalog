@@ -20,10 +20,6 @@ CORS = {"Access-Control-Allow-Origin": d.ORIGIN}
 STAR = {"Access-Control-Allow-Origin": "*"}
 HLS = b"#EXTM3U\n#EXTINF:10,\nseg.ts\n#EXT-X-ENDLIST\n"
 MASTER = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000\nkid.m3u8"
-GRANT = {"kind": "cms", "endpoint": API, "public": True, "basis": "fixture",
-         "until": "2099-12-31", "media_origins": [MEDIA]}
-
-
 def encode(data):
     return json.dumps(data, ensure_ascii=False).encode()
 
@@ -36,9 +32,8 @@ def channel(i, name="CCTV-9"):
     return dict(name=name, group="news", url=MEDIA + "/%d.m3u8" % i)
 
 
-def grants_for(*rows):
-    return {(d.key("cms", row["api"]) if "api" in row else d.key("live", row["url"])): {MEDIA}
-            for row in rows if "api" in row or "url" in row}
+def reviewed(row):
+    return {**row, "reviewed": True}
 
 
 def doc(sites):
@@ -73,15 +68,18 @@ class Discovery(unittest.TestCase):
                      META + "/bad": (429, {}, b"")})
         pool = {"cms": [site(8)], "live": [channel(0)], "generated": "old"}
         stats = d.discover(pool, doc([site(1)]), {}, [("bad", META + "/bad"), ("ok", META + "/0")],
-                           grants_for(site(0)), transport=wire, no_pre=True)
+                           transport=wire, no_pre=True)
         self.assertEqual(stats["bad"]["http_429"], 1)
         self.assertEqual(stats["ok"]["parsed"], 3)
         self.assertEqual(stats["ok"]["new_cms"], 2)
-        self.assertEqual([s["api"] for s in pool["cms"]], [site(8)["api"], site(0)["api"]])
+        self.assertEqual([s["api"] for s in pool["cms"]], [site(8)["api"], site(0)["api"], site(2)["api"]])
         self.assertEqual(pool["live"], [channel(0)])
-        self.assertNotIn(site(2)["api"], json.dumps(pool))
+        rec = pool["registry"][d.key("cms", site(2)["api"])]
+        self.assertEqual(rec["endpoint"], site(2)["api"])
+        self.assertEqual(rec["status"], "discovered")
+        self.assertEqual(rec["source_repos"], ["ok"])
         old = copy.deepcopy(pool["registry"])
-        d.discover(pool, {}, {}, [], {}, transport=wire)
+        d.discover(pool, {}, {}, [], transport=wire)
         for k, rec in old.items():
             self.assertEqual(rec["first_seen"], pool["registry"][k]["first_seen"])
 
@@ -101,7 +99,7 @@ class Discovery(unittest.TestCase):
                 'https://media.example/a?token=private\n#EXTINF:-1,湖南卫视\nhttp://media.example/b')
         wire = Wire({META: (200, {}, body.encode("gb18030"))})
         pool = {}
-        result = d.discover(pool, {}, {}, [("test", META)], {}, transport=wire)
+        result = d.discover(pool, {}, {}, [("test", META)], transport=wire)
         self.assertEqual(result["test"]["new_live"], 1)
         self.assertNotIn("private", json.dumps(pool))
         self.assertEqual(len(wire.calls), 1)
@@ -122,14 +120,32 @@ class Discovery(unittest.TestCase):
                 d.fetch(API, allowed={API})
             connect.assert_not_called()
 
-    def test_rights_fail_closed(self):
-        with patch.dict(os.environ, {"LITEFLIX_RIGHTS_FILE": ""}):
-            for bad in (dict(until="2020-01-01"), dict(public=False), dict(basis=""),
-                        dict(media_origins=[]), dict(endpoint="https://127.0.0.1")):
-                with patch.object(d, "APPROVED", [{**GRANT, **bad}]):
-                    self.assertFalse(d.permissions())
-            with patch.object(d, "APPROVED", [GRANT]):
-                self.assertEqual(d.permissions()[d.key("cms", API)], {MEDIA})
+    def test_new_safe_links_and_credential_redaction(self):
+        pub = MEDIA + "/channel.m3u8"
+        secret = pub + "?token=demo-only"
+        nested = MEDIA + "/private/example"
+        body = ("#EXTM3U\n#EXTINF:0,CCTV 1\n" + pub + "\n#EXTINF:0,CCTV 2\n" + secret
+                + "\n#EXTINF:0,CCTV 3\n" + nested)
+        pool = {}
+        d.discover(pool, {}, {}, [("feed", META)], transport=Wire({META: (200, {}, body.encode())}))
+        self.assertEqual([r["url"] for r in pool["live"]], [pub])
+        row = pool["registry"][d.key("live", pub)]
+        self.assertEqual((row["name"], row["endpoint"], row["source_repos"]), ("CCTV 1", pub, ["feed"]))
+        snapshot = d.candidate_snapshot({**pool, "live": [channel(1), {"url": secret}]})
+        self.assertNotIn("demo-only", json.dumps(snapshot))
+        self.assertNotIn(nested, json.dumps(snapshot))
+        self.assertEqual(pool["registry"][d.key("live", secret)]["status"], "redacted")
+
+    def test_public_transport_never_replays_auth_or_private_redirect(self):
+        w = Wire({MEDIA: (302, {"Location": "https://public.example/feed?auth_key=private"}, b"")})
+        with self.assertRaisesRegex(d.Reject, "access_params"):
+            d.fetch(MEDIA, allowed=None, transport=w)
+        self.assertEqual(len(w.calls), 1)
+        for url in (MEDIA + "/feed?_upt=opaque", MEDIA + "/feed?Signature=abc",
+                    MEDIA + "/feed?%74oken=t", MEDIA + "/license/request"):
+            with self.assertRaisesRegex(d.Reject, "access_params"):
+                d.fetch(url, allowed=None, transport=w)
+        self.assertEqual(len(w.calls), 1)
 
 
 class Playback(unittest.TestCase):
@@ -223,7 +239,7 @@ class Integration(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name)
         self.nursery = self.path / "nurture.json"
-        env = patch.dict(os.environ, {"NURTURE_PATH": str(self.nursery), "LITEFLIX_RIGHTS_FILE": ""})
+        env = patch.dict(os.environ, {"NURTURE_PATH": str(self.nursery)})
         env.start()
         self.addCleanup(env.stop)
         silent = redirect_stdout(io.StringIO())
@@ -241,43 +257,43 @@ class Integration(unittest.TestCase):
     def test_full_active_does_not_starve_pending_preserves_contract(self):
         active = [site(i) for i in range(12)]
         cold = [site(i) for i in range(12, 15)]
-        pool = {"cms": copy.deepcopy(cold)}
-        grants = grants_for(*active, *cold)
+        pool = {"cms": [reviewed(r) for r in cold]}
         base = doc(active)
         selected = set()
         with patch.object(vod, "check", side_effect=self.success):
             for _ in range(3):
-                _, results = vod.update(base, pool, grants, batch=1)
+                _, results = vod.update(base, pool, builtin=False, batch=1)
                 self.assertEqual(len(results), 13)
                 selected.update(k for k, (_, source, _) in results.items() if source == "pool")
         self.assertEqual(len(selected), 3)
         self.assertTrue(all(pool["registry"][k]["status"] == "wait_capacity" for k in selected))
         self.assertEqual(base, doc(active))
-        self.assertEqual(pool["cms"], cold)
+        self.assertEqual(pool["cms"], [reviewed(r) for r in cold])
 
-    def test_no_drop_untested_and_safe_id(self):
+    def test_legacy_active_and_safe_candidate_id(self):
         row = {**site(2), "id": "坏 @Site", "extra": "omit", "api": site(2)["api"] + "/provide/vod"}
         base = doc([site(1)])
         base["fail"]["s1"] = 2
-        pool = {"cms": [row]}
+        pool = {"cms": [reviewed(row)]}
         with patch.object(vod, "check", side_effect=self.success):
-            vod.update(base, pool, grants_for(row))
-        self.assertEqual(base["fail"], {"s1": 2})
+            vod.update(base, pool, builtin=False)
+        self.assertEqual(base["fail"], {})
         self.assertEqual(base["sites"], [site(1), {**site(2), "id": "site"}])
         self.assertEqual(set(base), {"version", "help", "sites", "fail", "checked"})
 
     def test_active_api_success_stream_failure_three_rounds_and_revive(self):
         base, pool = doc([site(0), site(1)]), {}
         args = argparse_ns(self.path)
-        with patch.object(vod, "check", side_effect=self.failure):
+        probe = lambda row, *_: self.failure() if row["id"] == "s1" else self.success()
+        with patch.object(vod, "check", side_effect=probe):
             for n in range(1, 4):
-                events, results = vod.update(base, pool, grants_for(site(1)))
+                events, results = vod.update(base, pool, builtin=False)
                 self.assertEqual(len(events), int(n == 3))
                 vod.persist(args, base, pool, "cms", events, results)
         self.assertEqual(base["sites"], [site(0)])
         self.assertEqual(d.read(self.nursery)["cms"][0]["why"], "segment:cors")
         with patch.object(vod, "check", side_effect=self.success):
-            events, results = vod.update(base, pool, grants_for(site(1)))
+            events, results = vod.update(base, pool, builtin=False)
             vod.persist(args, base, pool, "cms", events, results)
         self.assertEqual(d.read(self.nursery)["cms"], [])
         self.assertEqual(base["sites"], [site(0), site(1)])
@@ -288,62 +304,75 @@ class Integration(unittest.TestCase):
         other = channel(3, "CGTN")
         for failed in (False, True):
             base = {"channels": [first, official], "fail": {"CCTV-9": 5}}
-            pool = {"live": [second, other]}
+            pool = {"live": [reviewed(second), reviewed(other)]}
             routes = {r["url"]: (200, STAR, HLS) for r in (first, second, other)}
             routes[MEDIA + "/seg.ts"] = (206, CORS, b"sample")
             if failed:
                 routes[first["url"]] = (200, {}, HLS)
-            live.update(base, pool, grants_for(first, second, other), transport=Wire(routes))
+            live.update(base, pool, transport=Wire(routes))
             self.assertEqual(base["channels"], [{**first, "url": (second if failed else first)["url"]},
                                                 official])
             self.assertEqual(base["fail"], {})
 
     def test_live_duplicate_active_and_limit(self):
         a, b, c = channel(0, "CCTV纪录"), channel(1, "CCTV 记录"), channel(2, "CCTV 3")
-        base, pool = {"channels": [a, b]}, {"live": [c]}
+        base, pool = {"channels": [a, b]}, {"live": [reviewed(c)]}
         with patch.object(live, "probe", side_effect=self.success), patch.object(live, "MAX_TOTAL", 1):
-            live.update(base, pool, grants_for(a, b, c))
+            live.update(base, pool)
         self.assertEqual(base["channels"], [a])
-        self.assertIn(b, pool["live"])
+        self.assertIn(reviewed(b), pool["live"])
         self.assertEqual(pool["registry"][d.key("live", c["url"])]["status"], "wait_capacity")
 
     def test_live_failed_candidate_not_counted_seven_days(self):
         a, b = channel(0), channel(1)
-        base, pool = {"channels": [a], "fail": {"CCTV-9": 5}}, {"live": [b]}
+        base, pool = {"channels": [a], "fail": {"CCTV-9": 5}}, {"live": [reviewed(b)]}
         with patch.object(live, "probe", side_effect=self.failure):
             for _ in range(2):
-                live.update(base, pool, grants_for(a, b))
+                live.update(base, pool)
                 self.assertEqual(base["fail"], {"CCTV-9": 6})
             with patch.object(d, "now", return_value="2099-01-01T00:00:00+00:00"):
-                events, _ = live.update(base, pool, grants_for(a, b))
+                events, _ = live.update(base, pool)
         self.assertEqual(events, [("bury", a, "segment:cors")])
         self.assertFalse(base["channels"])
 
-    def test_builtin_digest_requires_matching_reviewed_endpoint(self):
-        token = d.key("cms", API)
-        with patch.object(vod, "HONGNIU", token), \
-                patch.object(vod, "CANDIDATES", [("example", "demo", token)]), \
-                patch.object(d, "APPROVED", [GRANT]), \
-                patch.object(vod, "check", side_effect=self.success):
-            base, pool = doc([]), {}
-            vod.update(base, pool, {})
-            self.assertEqual(base["sites"], [])
-            self.assertNotIn(API, json.dumps(pool))
-            vod.update(base, pool, d.permissions(), builtin=False)
-            self.assertEqual(base["sites"], [])
-            vod.update(base, pool, d.permissions())
-            self.assertEqual(base["sites"][0]["api"], API)
+    def test_builtin_hongniu_modu_are_measured_once_but_not_auto_promoted(self):
+        ids = {sid: api for sid, _, api in vod.CANDIDATES}
+        self.assertEqual(ids["hnzy"], "https://www.hongniuzy2.com")
+        self.assertEqual(ids["mdzy"], "https://www.mdzyapi.com")
+        duplicate = {**site(1), "api": ids["mdzy"]}
+        active = {**site(2), "api": ids["mdzy"] + "/"}
+        pool = {"cms": [duplicate, site(3)]}
+        with patch.object(vod, "check", side_effect=self.success) as probe:
+            doc1 = doc([active])
+            _, results = vod.update(doc1, pool)
+        self.assertEqual(probe.call_count, len(vod.CANDIDATES))
+        self.assertEqual(len(results), len(vod.CANDIDATES))
+        self.assertEqual(doc1["sites"], [active])
+        self.assertEqual(pool["registry"][d.key("cms", ids["hnzy"])]["status"],
+                         "passed_awaiting_review")
+        self.assertEqual(pool["registry"][d.key("cms", site(3)["api"])]["review"], "pending")
 
     def test_approved_precheck_does_not_drop_failed_or_promote(self):
-        pool = {"cms": [{"api": API}], "live": [channel(0)]}
+        pool = {"cms": [reviewed({"api": API})], "live": [reviewed(channel(0))]}
         w = Wire({API + "/api.php/provide/vod/?ac=detail&pg=1": (200, {}, b'{"list":[]}'),
                   channel(0)["url"]: (200, {}, HLS)})
-        d.discover(pool, {}, {}, [], grants_for({"api": API}, channel(0)), transport=w)
+        d.discover(pool, {}, {}, [], transport=w)
         self.assertEqual(len(pool["cms"]), 1)
         self.assertEqual(len(pool["live"]), 1)
         self.assertEqual(pool["registry"][d.key("cms", API)]["precheck"], "ok")
         self.assertEqual(pool["registry"][d.key("live", channel(0)["url"])]["precheck"], "cors")
         self.assertFalse(any(rec["last_passed"] for rec in pool["registry"].values()))
+
+    def test_restriction_not_false_failure_or_exported(self):
+        signed = {**channel(0), "url": MEDIA + "/0.m3u8?_upt=demo"}
+        site1 = channel(1, "CCTV-10")
+        base = {"channels": [signed, site1], "fail": {"CCTV-9": 6, "CCTV-10": 6}}
+        with patch.object(live, "probe", return_value={**self.failure(), "why": "manifest:http_403"}) as probed:
+            events, results = live.update(base, {})
+        self.assertEqual(probed.call_count, 1)
+        self.assertEqual(events, [])
+        self.assertTrue(results[d.key("live", site1["url"])][2]["inconclusive"])
+        self.assertEqual(base["fail"], {"CCTV-9": 6, "CCTV-10": 6})
 
     def test_unreviewed_inert_and_dry_no_writes(self):
         args = argparse_ns(self.path)
@@ -351,16 +380,17 @@ class Integration(unittest.TestCase):
         d.save(args.file, doc([site(0)]))
         d.save(livefile, {"channels": [channel(1)]})
         d.save(args.pool, {"cms": [site(1)], "live": [channel(2)]})
-        d.save(self.nursery, {"cms": [site(3)], "live": [channel(3)]})
+        d.save(self.nursery, {"cms": [site(4)], "live": [channel(3)]})
         before = {f: f.read_bytes() for f in self.path.iterdir()}
-        with patch.object(d, "UPSTREAMS", []), patch.object(d, "fetch") as fetch:
+        with patch.object(d, "UPSTREAMS", []), patch.object(d, "fetch") as fetch, \
+                patch.object(vod, "check", side_effect=self.failure) as vodcheck, \
+                patch.object(live, "probe", side_effect=self.failure) as livecheck:
             d.main(["--out", args.pool, "--sources", args.file, "--live", livefile, "--dry"])
-            vod.main(["--file", args.file, "--pool", args.pool, "--candidates", "--dry"])
+            vod.main(["--file", args.file, "--pool", args.pool, "--no-candidates", "--dry"])
             live.main(["--file", livefile, "--pool", args.pool, "--dry"])
             fetch.assert_not_called()
-        with patch.object(vod, "check", side_effect=self.failure), \
-                patch.object(d, "permissions", return_value=grants_for(site(0), site(1), site(3))):
-            vod.main(["--file", args.file, "--pool", args.pool, "--dry", "--no-candidates"])
+            self.assertEqual(vodcheck.call_count, 2)
+            self.assertEqual(livecheck.call_count, 2)
         self.assertEqual(before, {f: f.read_bytes() for f in self.path.iterdir()})
 
     def test_cli_sequence_approved_fixture_only(self):
@@ -369,9 +399,9 @@ class Integration(unittest.TestCase):
         d.save(args.file, doc([]))
         d.save(livefile, {"channels": []})
         fixture = {"cms": [{"api": API, "name": "Sample", "id": "sample"}], "live": [channel(0)]}
-        d.save(args.pool, fixture)
+        d.save(args.pool, {k: [reviewed(row) for row in v] for k, v in fixture.items()})
         with patch.object(d, "UPSTREAMS", []), \
-                patch.object(d, "permissions", return_value=grants_for(*fixture["cms"], channel(0))), \
+                patch.object(vod, "CANDIDATES", []), \
                 patch.object(vod, "check", side_effect=self.success), \
                 patch.object(live, "probe", side_effect=self.success):
             d.main(["--out", args.pool, "--sources", args.file, "--live", livefile, "--no-pre"])
@@ -381,7 +411,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(d.read(livefile)["channels"], [channel(0)])
         registry = d.read(args.pool)["registry"]
         self.assertEqual(sum(r["status"] == "passed" for r in registry.values()), 2)
-        self.assertEqual(registry[vod.HONGNIU]["status"], "unreviewed")
+        self.assertEqual(registry[d.key("cms", API)]["review"], "reviewed")
 
 
 def argparse_ns(folder):

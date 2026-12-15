@@ -25,9 +25,6 @@ WORKERS = 8
 MAX_PENDING = 60
 MAX_TOTAL = 12
 TRIAL = re.compile(r"预告|花絮|片段|特辑|试看|trial|trailer|preview|teaser", re.I)
-# A digest can be matched with a reviewed public endpoint, never used as a URL.
-HONGNIU = "cms:64fec2d2067142bafb90d50de5ba24669eb95fe8d9e0c99574154d1d4f21c09a"
-
 CANDIDATES = [
     ("ffzy", "非凡", "https://api.ffzyapi.com"),
     ("bdzy", "百度", "https://api.apibdzy.com"),
@@ -48,7 +45,7 @@ CANDIDATES = [
     ("jszy", "极速", "https://jszyapi.com"),
     ("rycj", "如意", "https://cj.rycjapi.com"),
     ("mdzy", "魔都", "https://www.mdzyapi.com"),
-    ("hnzy", "红牛", HONGNIU),
+    ("hnzy", "红牛", "https://www.hongniuzy2.com"),
 ]
 
 
@@ -214,48 +211,55 @@ def check(site, allowed, transport=src.wire):
     return result(start, why, api_alive)
 
 
-def candidates(pool, grants, active):
-    have = {src.key("cms", row["api"]) for row in pool.setdefault("cms", [])}
+def candidates(pool):
+    rows = pool.setdefault("cms", [])
+    have = {src.key("cms", row["api"]) for row in rows}
+    builtin = set()
     for sid, name, api in CANDIDATES:
-        token = api if api == HONGNIU else src.key("cms", api)
-        if token in active:
-            continue
-        if token not in grants:
-            rec = src.register_id(pool, token, "builtin")
-            if not rec["last_checked"]:
-                rec["status"] = "unreviewed"
-            continue
-        if token == HONGNIU:
-            api = getattr(grants, "endpoints", {}).get(token)
-            if not api or src.key("cms", api) != token:
-                continue
-        src.register(pool, "cms", api, "builtin")
+        token = src.key("cms", api)
+        builtin.add(token)
+        src.register(pool, "cms", api, "builtin", name)
         if token not in have:
-            pool["cms"].append({"id": sid, "name": name, "api": api})
+            rows.append({"id": sid, "name": name, "api": api})
             have.add(token)
+    return builtin
 
 
-def schedule(kind, active, pool, grants, batch, revive_count, probe, transport):
-    """Active + independent cold/pending budgets. Results keyed by endpoint, never by name."""
+def schedule(kind, active, pool, builtin, batch, revive_count, probe, transport):
+    """Active + independent cold/pending budgets; discovery never grants approval."""
     field = "api" if kind == "cms" else "url"
-    blocked, seen, jobs, pending, cold = set(), set(), [], [], []
+    blocked, seen, jobs, pending, cold = Counter(), set(), [], [], []
     registry = pool.setdefault("registry", {})
 
-    def add(row, origin, target):
+    def add(row, where, target):
         url = row.get(field)
         if not url:
+            if kind == "live" and where == "active" and row.get("page"):
+                blocked["official_page"] += 1
             return
         k = src.key(kind, url)
         if k in seen:
+            blocked["duplicate"] += 1
             return
         seen.add(k)
-        if (k not in grants or not src.norm_api(url) or
-                src.BLOCK.search(str(row.get("name", "")) + " " + str(row.get("group", "")))
-                or (kind == "live" and urlsplit(url).query)):
-            blocked.add(k)
+        if not src.norm_api(url):
+            blocked["not_safe_https"] += 1
             return
-        src.register(pool, kind, url, origin)
-        target.append((k, row, origin))
+        if src.access_params(url) or (kind == "live" and where != "active" and urlsplit(url).query):
+            src.register(pool, kind, url, where)["status"] = "redacted"
+            blocked["restricted_url"] += 1
+            return
+        if src.BLOCK.search(str(row.get("name", "")) + " " + str(row.get("group", ""))):
+            blocked["blocked_label"] += 1
+            return
+        rec = src.register(pool, kind, url, where, row.get("name"))
+        if where == "pool" and row.get("reviewed") is not True and k not in builtin:
+            rec["review"] = "pending"
+            blocked["awaiting_review"] += 1
+            return
+        rec["review"] = ("retained" if where in ("active", "revive") else
+                         "reviewed" if row.get("reviewed") is True else "builtin_probe_only")
+        target.append((k, row, where))
 
     for row in active:
         add(row, "active", jobs)
@@ -265,12 +269,13 @@ def schedule(kind, active, pool, grants, batch, revive_count, probe, transport):
         add(row, "pool", pending)
     pending.sort(key=lambda pair: (registry[pair[0]]["last_checked"] or "",
                                    registry[pair[0]]["fail_streak"], pair[0]))
+    blocked["deferred"] += max(0, len(cold) - revive_count) + max(0, len(pending) - batch)
     jobs.extend(cold[:revive_count])
     jobs.extend(pending[:batch])
 
     def run(job):
         k, row, _ = job
-        return probe(row, grants[k], transport)
+        return probe(row, None, transport)
 
     counts = Counter()
     results = {}
@@ -278,17 +283,28 @@ def schedule(kind, active, pool, grants, batch, revive_count, probe, transport):
         for (k, row, origin), r in zip(jobs, ex.map(run, jobs)):
             rec = registry[k]
             r["previous_check"] = rec["last_checked"]
+            r["inconclusive"] = bool(re.search(r"(?:^|:)(?:access_params|http_(?:401|403|429|451)|"
+                                                r"unsupported|unsafe_ip|origin_denied)(?=$|:)", r["why"]))
             rec.update(last_checked=src.now(), latency_ms=r["latency_ms"],
-                       status="passed" if r["play_ok"] else "failed", reason=r["why"],
+                       status=("passed" if r["play_ok"] else "inconclusive"
+                               if r["inconclusive"] else "failed"), reason=r["why"],
                        api_alive=r["api_alive"], play_ok=r["play_ok"])
             if r["play_ok"]:
                 rec.update(last_passed=rec["last_checked"], fail_streak=0)
-            else:
+            elif not r["inconclusive"]:
                 rec["fail_streak"] += 1
             counts[r["why"]] += 1
             results[k] = (row, origin, r)
-    print(kind, "checked", len(jobs), "withheld", len(blocked), "results", dict(counts),
+    print(kind, "checked", len(jobs), "passed", counts["ok"],
+          "inconclusive", sum(r["inconclusive"] for _, _, r in results.values()),
+          "failed", sum(not r["play_ok"] and not r["inconclusive"] for _, _, r in results.values()),
+          "skipped", {k: n for k, n in blocked.items() if n}, "reasons", dict(counts),
           "api_alive", sum(1 for _, _, r in results.values() if r["api_alive"]))
+    for where in ("active", "pool", "revive"):
+        rows = [r for _, stage, r in results.values() if stage == where]
+        if rows:
+            print(where, "checked", len(rows), "passed", sum(r["play_ok"] for r in rows),
+                  "ms_min_max", min(r["latency_ms"] for r in rows), max(r["latency_ms"] for r in rows))
     return results
 
 
@@ -303,17 +319,16 @@ def persist(a, doc, pool, kind, events, measured):
         else:
             nurture.bury(kind, row, reason)
     if a.pool:
-        src.save(a.pool, pool)
+        src.save(a.pool, src.candidate_snapshot(pool))
     if measured:
         doc["checked"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
         src.save(a.file, doc)
 
 
-def update(doc, pool, grants, *, builtin=True, transport=src.wire, batch=MAX_PENDING):
+def update(doc, pool, *, builtin=True, transport=src.wire, batch=MAX_PENDING):
     sites, fail = doc["sites"], dict(doc.get("fail", {}))
-    if builtin:
-        candidates(pool, grants, {src.key("cms", row["api"]) for row in sites})
-    results = schedule("cms", sites, pool, grants, batch, REVIVE, check, transport)
+    builtins = candidates(pool) if builtin else set()
+    results = schedule("cms", sites, pool, builtins, batch, REVIVE, check, transport)
     keep, events = [], []
     for row in sites:
         sid = row["id"]
@@ -322,7 +337,7 @@ def update(doc, pool, grants, *, builtin=True, transport=src.wire, batch=MAX_PEN
             r = results[k][2]
             if r["play_ok"]:
                 fail.pop(sid, None)
-            else:
+            elif not r["inconclusive"]:
                 fail[sid] = fail.get(sid, 0) + 1
                 if fail[sid] >= REMOVE_AFTER:
                     events.append(("bury", row, r["why"]))
@@ -337,6 +352,9 @@ def update(doc, pool, grants, *, builtin=True, transport=src.wire, batch=MAX_PEN
         if not r["play_ok"]:
             if origin == "revive":
                 events.append(("touch", row, r["why"]))
+            continue
+        if origin == "pool" and row.get("reviewed") is not True:
+            pool["registry"][k]["status"] = "passed_awaiting_review"
             continue
         if slots <= 0:
             pool["registry"][k]["status"] = "wait_capacity"
@@ -355,7 +373,8 @@ def update(doc, pool, grants, *, builtin=True, transport=src.wire, batch=MAX_PEN
         if origin == "revive":
             events.append(("revive", row, "ok"))
     if any(s.get("on", True) for s in sites) and not any(s.get("on", True) for s in keep):
-        raise SystemExit("no enabled sites; not writing")
+        print("guard: would remove all enabled sites; preserving original list and counters")
+        return [], results
     print("registered_cms", sum(k.startswith("cms:") for k in pool["registry"]))
     print("retained", len(keep), "waiting", sum(
         pool["registry"][k]["status"] == "wait_capacity" for k in results))
@@ -374,13 +393,23 @@ def main(argv=None):
     doc, pool = src.read(a.file), src.read(a.pool, {})
     if not doc:
         raise SystemExit("missing sources document")
-    grants = src.permissions()
-    events, results = update(doc, pool, grants, builtin=a.candidates)
+    events, results = update(doc, pool, builtin=a.candidates)
     persist(a, doc, pool, "cms", events, results)
+    for site in doc["sites"]:
+        k = src.key("cms", site["api"])
+        if k in results:
+            r = results[k][2]
+            print("active_site", re.sub("[^a-zA-Z0-9._-]", "", site["id"])[:48],
+                  r["why"], "api_alive", r["api_alive"], "play_ok", r["play_ok"], "ms", r["latency_ms"])
     for sid, name, api in CANDIDATES:
         if a.candidates and sid in ("hnzy", "mdzy"):
-            k = api if api == HONGNIU else src.key("cms", api)
-            print(sid, results[k][2]["why"] if k in results else "not_measured")
+            k = src.key("cms", api)
+            if k in results:
+                r = results[k][2]
+                print(sid, "reason", r["why"], "api_alive", r["api_alive"],
+                      "play_ok", r["play_ok"], "ms", r["latency_ms"])
+            else:
+                print(sid, "not_measured")
     print("elapsed_s", round(time.monotonic() - start, 3), "dry", a.dry)
 
 

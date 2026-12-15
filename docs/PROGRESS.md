@@ -5,6 +5,12 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-16] LiteFlix 2.7.1 · PR #7 二次验收（草稿，未合并）
+- 修改：三个找源/测活脚本、Python 回归与本进度。历史首次 dry-run 和 Android QA 报告保留；最新实网统计以 [PR #7 说明](https://github.com/Enoseboy/liteflix-catalog/pull/7) 为准。
+- 已移除默认空表拦截。现有清单、养源和内置候选走公开 HTTPS 测活；红牛、魔都按根地址去重；新发现项保留公开可审阅的名称、地址与来源，候选行须由维护人标记 `reviewed: true` 且 HLS 通过，才可能进入正式清单。未获核准的内置候选即使通过也不自动晋升。
+- 保留 SSRF、TLS、CORS、读量限制，拒绝携带认证/签名的访问，不绕过付费、验证码、DRM 或地域限制；403 等限制归不可验证，不假报失败或通过。不改 workflow、App 或生产 JSON。
+- 验证：Python 24/24，Node 28/28＋内层 15/15。上游 12/12，点播与直播探测用 `--dry`，临时候选与生产 JSON 不写回。真机证据是旧隔离包的合成素材，不是本分支 APK；线上站的真机表现和切线续播仍未验收。
+
 ### [2026-12-15] LiteFlix 2.7.1 · feat/source-discovery-pipeline（草稿）
 - 基线 `5adaf32`。修改 `scripts/discover_sources.py`、`scripts/probe_sources.py`、`scripts/probe_live.py`、`tests/test_source_pipeline.py`、`docs/PROGRESS.md`、`docs/TODO.md`、[脱敏实测报告](debug/2026-12-15-source-pipeline.md)。不改 App、工作流、签名、线上清单。
 - 结构化多仓、持久登记与独立轮转、点播/直播共享严格 HLS 验收、同名直播替换。旧命令可用，未核准入口只登记指纹。

@@ -34,7 +34,7 @@ def probe(ch, allowed, transport=src.wire):
         return shared.result(start, str(exc))
 
 
-def update(doc, pool, grants, *, transport=src.wire, batch=MAX_POOL):
+def update(doc, pool, *, transport=src.wire, batch=MAX_POOL):
     primary, fail = {}, dict(doc.get("fail", {}))
     for row in doc["channels"]:
         name = nkey(row["name"])
@@ -44,12 +44,11 @@ def update(doc, pool, grants, *, transport=src.wire, batch=MAX_POOL):
                 row, primary[name] = primary[name], row
             if row.get("url") and row["url"] != primary[name].get("url"):
                 src.register(pool, "live", row["url"], "duplicate")
-                if (src.key("live", row["url"]) in grants and
-                        not any(x.get("url") == row["url"] for x in pool.setdefault("live", []))):
-                    pool["live"].append(row)
+                if not any(x.get("url") == row["url"] for x in pool.setdefault("live", [])):
+                    pool["live"].append({**row, "reviewed": True})
             continue
         primary[name] = row
-    results = shared.schedule("live", list(primary.values()), pool, grants, batch,
+    results = shared.schedule("live", list(primary.values()), pool, set(), batch,
                               REVIVE, probe, transport)
     alternatives, events = defaultdict(list), []
     for k, (row, source, result) in results.items():
@@ -81,15 +80,15 @@ def update(doc, pool, grants, *, transport=src.wire, batch=MAX_POOL):
         result = results[key][2]
         if result["play_ok"]:
             fail.pop(label, None)
-        elif alternatives[name]:
+        elif alternatives[name] and not result["inconclusive"]:
             backup = take(name)
             # Keep the original channel label/group and remember the displaced route.
             if not any(x.get("url") == row["url"] for x in pool.setdefault("live", [])):
-                pool["live"].append(row)
+                pool["live"].append({**row, "reviewed": True})
             row = {"name": label, "group": row["group"], "url": backup["url"]}
             fail.pop(label, None)
             replaced += 1
-        else:
+        elif not result["inconclusive"]:
             previous = result["previous_check"] or doc.get("checked") or ""
             if previous[:10] != today or not fail.get(label):
                 fail[label] = fail.get(label, 0) + 1
@@ -126,7 +125,7 @@ def main(argv=None):
     doc, pool = src.read(a.file), src.read(a.pool, {})
     if not doc:
         raise SystemExit("missing live document")
-    events, results = update(doc, pool, src.permissions())
+    events, results = update(doc, pool)
     shared.persist(a, doc, pool, "live", events, results)
     print("elapsed_s", round(time.monotonic() - start, 3), "dry", a.dry)
 
