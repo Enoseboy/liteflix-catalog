@@ -8,7 +8,7 @@
 ### [2026-12-16] LiteFlix 2.7.2 候选 · WP-A1 整合（未发版）
 - 基线 [6678fa3](https://github.com/Enoseboy/liteflix-catalog/commit/6678fa3)，隔离分支 feat/player-experience-v272。改动：app.js、health.js、index、CMS、续播模块、SW、Android 构建资产、两套 Node 测试及三个调试夹具。
 - 一次集成 #3/#4/#8：暗色加载/44px 按钮、真实起播状态、用户手选优先、旧回调失效和同集检查点。无网络类型限制/新增权限，无生产数据、版本或工作流变更。
-- 验证：Node 49/49＋内层 15/15、真实 Chromium 合成流手切/404/断缓冲皆能续播；已编译及验签独立 2.7.2-a1qa（非生产），当前真机锁屏待测。详见 [A1 验收与风险](debug/2026-12-16-player-experience-v272.md)。
+- 验证：Node 49/49＋内层 15/15、真实 Chromium 合成流手切/404/断缓冲皆能续播；独立 2.7.2-a1qa 已验签、真机并装/同包覆盖，合成 HLS 手切和 404 续播及主要界面通过。生产发版与正式包真机仍未做。详见 [A1 验收与风险](debug/2026-12-16-player-experience-v272.md)。
 
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）

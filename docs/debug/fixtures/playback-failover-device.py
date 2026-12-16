@@ -240,7 +240,9 @@ def extras(d):
           const b=document.querySelector('[data-act=panel][data-p=dl]');
           if(!b)return false;
           b.click();
-          return document.querySelector('#panel.open')?.textContent.includes('离线缓存');
+          const panel=document.querySelector('#panel.open');
+          if(!panel || !Array.isArray(JSON.parse(LiteFlixNative.offlineList())))return false;
+          return panel.textContent.includes('下载缓存')&&panel.textContent.includes('已下载到手机');
         })()""")
 
     expect('live_list_visible', live)
@@ -256,6 +258,7 @@ def main():
     p.add_argument('--apk-hash', required=True, help='Current independent QA package SHA-256')
     p.add_argument('--media', required=True, type=Path)
     p.add_argument('--bundled', action='store_true', help='Verify v272QA and its packaged assets, without replacing them')
+    p.add_argument('--offline-panel-only', action='store_true', help='Quick independent check using actual packaged app and native list')
     a = p.parse_args()
     d = Device(a.serial, a.media, a.bundled)
     d.lock_check()
@@ -265,6 +268,29 @@ def main():
         raise SystemExit('Isolated QA APK SHA-256 does not match; nothing opened')
     network = lambda: tuple(d.adb('shell', 'settings', 'get', 'global', n) for n in ('wifi_on', 'mobile_data'))
     net_before = network()
+    if a.offline_panel_only:
+        if not a.bundled:
+            raise SystemExit('Select --bundled for native offline panel verification')
+        try:
+            d.open()
+            d.wait("()=>!!window.LiteFlixResume&&!!document.querySelector('#tabbar [data-tab=me]')")
+            d.js("document.querySelector('#tabbar [data-tab=me]').click();true")
+            result = d.js("""(()=>{
+              if(!Array.isArray(JSON.parse(LiteFlixNative.offlineList())))return false;
+              const b=document.querySelector('[data-act=panel][data-p=dl]');
+              if(!b)return false;
+              b.click();
+              const panel=document.querySelector('#panel.open');
+              return !!panel && panel.textContent.includes('下载缓存')&&panel.textContent.includes('已下载到手机');
+            })()""")
+            assert result
+            evidence('isolated_native_offline_list', True)
+        finally:
+            d.cleanup()
+        assert expected == tuple(d.app_sha(pkg) for pkg in packages)
+        assert network() == net_before
+        evidence('isolated_and_production_APKs_network_unchanged', True)
+        return
     try:
         d.open()
         d.wait("""()=>!!window.LiteFlixResume&&!!window.LiteFlixMac&&!!document.querySelector('#tbSearch')""")
@@ -318,7 +344,12 @@ def main():
         assert d.count['intentional_segment_404'] > 0
         evidence('segment_404_resume', {'from': b1, 'rejected_seek': 72, 'to': a2})
         if a.bundled:
-            assert d.count['bundled_playback-resume.js'] > 0 and d.count['bundled_app.js'] > 0
+            # Android's WebViewAssetLoader may load package assets before CDP Fetch interception.
+            # In bundled mode we never fulfill any app-origin script. Verify the actual page's
+            # loaded script elements together with the signed APK hash and runtime module above.
+            assert d.js("""(()=>['app.js','playback-resume.js'].every(name=>
+              [...document.scripts].some(s=>s.src===location.origin+'/'+name)))()""")
+            evidence('bundled_asset_loader_verified', True)
             extras(d)
         evidence('fixture_request_summary', dict(d.count))
     finally:
