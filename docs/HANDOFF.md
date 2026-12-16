@@ -114,7 +114,7 @@ python tools/cdp.py
 - 测试：42 个用例全绿
 - 每日流水线：手动跑通，定时触发尚未验证
 - 发版 CI：工作流已写好（`release.yml`），等用户建文件 + 填两个 Secrets 后生效
-- 未做：HTTPS 反代 / 本地代理、Emby 客户端、官采解析、AList、仅 WiFi 播放、老机型验证
+- 未做：HTTPS 反代 / 本地代理、Emby 客户端、官采解析、AList、老机型验证
 
 ## 10. 协作约定（多 Agent）
 
