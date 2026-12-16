@@ -2,12 +2,11 @@
 /*
  * health.js — 线路健康探测 + 排序 + 自动跳线
  *
- * 探测方式：对嵌入页发 no-cors GET。只要 TCP/TLS 握手和 HTTP 响应回来了就算 ok，
- * 拿不到状态码也无所谓（跨域不透明响应），目的是区分「域名根本连不上」和「域名活着」。
- * 这样不会在后台把 13 个广告页面跑起来，也不会触发弹窗。
+ * no-cors 探测只判断连接，不读取或承诺播放。跨域不透明响应标为 unknown，
+ * 即使可读的 2xx 也只供内部排序使用，不作为网页已播放的证据。
  */
 (function (global) {
-  const KEY = 'liteflix-health-v1';
+  const KEY = 'liteflix-health-v2'; // v1 把不透明响应记成 ok，不能沿用
   const TTL = 30 * 60 * 1000;       // 结果缓存 30 分钟
   const TIMEOUT = 8000;             // 单条探测超时
 
@@ -42,11 +41,12 @@
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), timeout || TIMEOUT) : null;
     try {
-      await fetch(url, {
+      const response = await fetch(url, {
         mode: 'no-cors', cache: 'no-store', credentials: 'omit',
         redirect: 'follow', signal: ctl ? ctl.signal : undefined
       });
-      return 'ok';
+      if (!response || response.type === 'opaque' || response.type === 'opaqueredirect' || response.status === 0) return 'unknown';
+      return response.ok ? 'ok' : 'fail';
     } catch {
       return 'fail';
     } finally {
