@@ -59,6 +59,8 @@
    "on": true
   }
  ],
- "fail": {},
- "checked": "2026-12-15 14:34 UTC"
+ "fail": {
+  "ffzy1-tv": 1
+ },
+ "checked": "2026-12-16 08:53 UTC"
 }
