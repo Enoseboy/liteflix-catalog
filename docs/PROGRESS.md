@@ -5,6 +5,12 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-16] Dot｜WP-A0 播放网络规则
+- 基线：`6678fa3`，2.7.1，纯文档，不发版。
+- 改动：关闭未合并的 #2；`docs/AGENTS.md` 明确不按网络类型限播、断网不退出；`docs/TODO.md`、`docs/HANDOFF.md` 去掉过时待办，明确先手机再电视的路线。更新本日志及 [docs/debug/2026-12-16-a0-network-policy.md](debug/2026-12-16-a0-network-policy.md)。
+- 验证：Node 外层 28/28、内层 15/15；当前基线无 Python 测试。静态检索未发现网络类型拦截。
+- 待验：网络恢复后的自动重试、同集续播和直播重试需在后续功能包单独做真机验证。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
