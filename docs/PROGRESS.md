@@ -1,9 +1,22 @@
 # 项目开发与交接进度日志
 
+## 2026-12-16 · 2.7.2 手机候选（A2 Touch，未发布）
+
+- 基于 main fbfc405，带入 PR #9 的 A1 修复，并加入 A2 在线恢复、点播和直播手势。保留 main 的源清单、内置片库与线上更新记录。
+- 播放器：自有直连点播、缓存和直播统一为单击显隐控件、双击暂停/继续；直播换台使用独立「频道」按钮，手动暂停时不自动重试。网页线路仍由网页处理触控。
+- 改动：`app/{app.js,index.html,mac-source.js,sw.js,health.js,playback-resume.js,playback-recovery.js}`、Android 构建清单、Node 测试与验证文档。
+- 验证：`node --test tests/*.test.cjs`；合成 HLS 和浏览器触屏验证见 [A2 Touch 验证](debug/2026-12-16-phone-a2-touch-qa.md)。隔离测试包不是正式签名包；待小米真机和授权在线片源验收。不能将合并或创建 v* 标签当作构建测试。
+
+
 > 2026-12-14 起源码根改为 `app/`。本文件中早期条目写的 `src/xxx` 现在对应 `app/xxx`，`src/android` 对应 `app/android`，`tools/`、`docs/` 路径不变。
 
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
+
+### [2026-12-16] LiteFlix 2.7.2 候选 · WP-A1 整合（未发版）
+- 基线 [6678fa3](https://github.com/Enoseboy/liteflix-catalog/commit/6678fa3)，隔离分支 feat/player-experience-v272。改动：app.js、health.js、index、CMS、续播模块、SW、Android 构建资产、两套 Node 测试及三个调试夹具。
+- 一次集成 #3/#4/#8：暗色加载/44px 按钮、真实起播状态、用户手选优先、旧回调失效和同集检查点。无网络类型限制/新增权限，无生产数据、版本或工作流变更。
+- 验证：Node 49/49＋内层 15/15、真实 Chromium 合成流手切/404/断缓冲皆能续播；独立 2.7.2-a1qa 已验签、真机并装/同包覆盖，合成 HLS 手切和 404 续播及主要界面通过。生产发版与正式包真机仍未做。详见 [A1 验收与风险](debug/2026-12-16-player-experience-v272.md)。
 
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）

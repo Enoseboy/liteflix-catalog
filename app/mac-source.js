@@ -162,6 +162,7 @@
       const num = /第\s*(\d+)\s*集/.exec(label);
       out.push({
         n: num ? Number(num[1]) : out.length + 1,
+        numberExplicit: !!num,
         label: label || '第' + (out.length + 1) + '集',
         url
       });
@@ -240,7 +241,7 @@
     const episode = (opts && opts.episode) || 1;
     const cacheKey = media.key + '|' + season + '|' + episode;
     const cached = memCache.get(cacheKey);
-    if (cached && now() - cached.at < TTL) return cached.value;
+    if (cached && !opts?.fresh && now() - cached.at < TTL) return cached.value;
 
     const attempts = SITES.map((site) =>
       findOnSite(site, media, FANOUT_TIMEOUT).then((hit) => {
@@ -257,6 +258,9 @@
           source: picked.group.from,
           url: picked.episode.url,
           label: picked.episode.label,
+          episodeNumber: picked.episode.n,
+          episodeExplicit: picked.episode.numberExplicit,
+          trial: picked.group.trial,
           total: picked.total,
           groups: hit.groups
         };
@@ -287,7 +291,9 @@
     return {
       site, score: hit.score, vodId: hit.vod.vod_id, vodName: hit.vod.vod_name, vodYear: hit.vod.vod_year,
       remark: hit.vod.vod_remarks || '', source: picked.group.from, url: picked.episode.url,
-      label: picked.episode.label, total: picked.total, groups: hit.groups
+      label: picked.episode.label, episodeNumber: picked.episode.n,
+      episodeExplicit: picked.episode.numberExplicit, trial: picked.group.trial,
+      total: picked.total, groups: hit.groups
     };
   }
 

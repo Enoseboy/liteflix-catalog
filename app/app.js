@@ -12,6 +12,8 @@
   const H = global.LiteFlixHealth;
   const REMOTE = global.LiteFlixRemote;
   const MAC = global.LiteFlixMac;
+  const RESUME = global.LiteFlixResume;
+  const RECOVERY = global.LiteFlixRecovery;
   const APP_VER = (function () {
     const nb = global.LiteFlixNative;
     try { if (nb && typeof nb.appVersion === 'function') return String(nb.appVersion()); } catch (e) { /* */ }
@@ -42,22 +44,32 @@
     directAll: [],
     directSite: null,
     directTried: {},
-    autoSw: { n: 0 },
     ads: [],
     adSkips: 0,
     hls: null,
     dlTimer: null,
     dlId: null,
     directPending: false,
+    directRequest: 0,
+    verifiedSite: null,
+    failedSites: new Set(),
+    selecting: 0,
+    directFailed: false,
+    mountCleanup: null,
+    resume: null,
+    resumeCarry: null,
+    vodRecovery:null,
+    liveRecovery:null,
+    liveGesture:null,
+    liveUserPaused:false,
+    liveCancelGesture:null,
+    liveHintTimer:null,
     directTimer: null,
-    webPicked: false,
     online: [],
     onlineFor: '',
     liveGroup: '全部',
     liveCh: null,
-    liveHls: null,
-    liveTimer: null,
-    liveTry: 0
+    liveHls: null
   };
 
   // 只存在于片源里的片：临时放这里给播放器用，不进片库
@@ -441,6 +453,8 @@
 
   function goTab(tab) {
     if (state.tab === tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if ($('#player')?.classList.contains('open')) closePlayer();
+    if ($('#liveplay')?.classList.contains('open')) closeLive();
     state.tab = tab;
     render();
     if (tab === 'live' && window.LiteFlixLive) {
@@ -470,7 +484,7 @@
     const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
 
     const linesHtml = lines.map((l) => {
-      const st = H.get(l) || 'unknown';
+      const st = webDot(H.get(l));
       return `<button class="line" data-act="play" data-key="${m.key}" data-line="${l.id}">
         <b>${esc(shortLine(l.label))}</b>
         <div class="sub"><span class="q">${m.type === 'movie' ? '正片' : '第' + state.episode + '集'}</span>
@@ -510,7 +524,7 @@
         <button class="ic ${fav ? 'on' : ''}" data-act="fav" data-key="${m.key}">${ICON.heart}${fav ? '已收藏' : '收藏'}</button>
         <button class="ic ${dl ? 'on' : ''}" data-act="dl" data-key="${m.key}">${ICON.down}${dl ? '已缓存' : '缓存'}</button>
       </div>
-      <div class="sec-h"><h3>播放线路</h3><span class="r">${lines.length} 条可用</span></div>
+      <div class="sec-h"><h3>网页线路</h3><span class="r">${lines.length} 条可尝试</span></div>
       <div class="lines" id="dlines">${linesHtml}</div>
       <div class="sec-h"><h3>选集</h3><span class="r">${m.type === 'tv' ? (eps ? '共 ' + eps + ' 集' : '线路自带集数') : '正片'}</span></div>
       ${seasonsHtml}<div id="deps">${epHtml}</div>
@@ -520,11 +534,13 @@
     $('#detail').scrollTop = 0;
 
     // 后台探测线路，回来更新小圆点
+    const detailLines = $('#dlines');
     H.probeAll(lines, m, ctx).then((res) => {
+      if ($('#dlines') !== detailLines) return;
       $$('#dlines .line').forEach((btn) => {
         const id = btn.dataset.line;
         const dot = $('.h', btn);
-        if (dot && res[id]) dot.className = 'h ' + res[id];
+        if (dot && res[id]) dot.className = 'h ' + webDot(res[id]);
       });
     }).catch(() => {});
   }
@@ -541,10 +557,21 @@
   function closeDetail() {
     $('#detail').classList.remove('open');
     $('#detail').innerHTML = '';
-    state.m = null;
+    if ($('#player')?.classList.contains('open')) closePlayer();
+    else state.m = null;
   }
 
   /* ---------------- 播放器 ---------------- */
+  // App 自有 video 使用明确的暗底，避免依赖浏览器或 WebView 的默认视频海报。
+  const PLAYER_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'%3E%3Cpath fill='%230b0b10' d='M0 0h16v9H0z'/%3E%3C/svg%3E";
+
+  function setPlayerWaiting(text) {
+    const box = $('#pWait');
+    if (!box) return;
+    box.hidden = !text;
+    $('.p-wait-text', box).textContent = text || '';
+  }
+
   function openPlayer(key, lineId, opts) {
     const m = mediaByKey(key);
     if (!m) return;
@@ -559,7 +586,6 @@
     if (opts && opts.episode) state.episode = opts.episode;
     state.loaded = false;
     state.skipTried = {};
-    state.autoSw = { n: 0, last: 0 };
     state.ads = [];
     state.adSkips = 0;
     const ctx = { season: state.season, episode: state.episode };
@@ -567,34 +593,38 @@
     let line = lines.find((l) => l.id === lineId);
     if (!line) line = H.firstUsable(lines, m, ctx) || lines[0];
     // 只在片源里搜到的片没有网页线路，lines 为空是正常的
-    if (!line && !m.online) { toast('这部片暂时没有可用线路'); return; }
     const hasWeb = lines.length > 0;
     state.lineId = line ? line.id : null;
 
+    stopVodRecovery();
+    claimDirect();
+    destroyDirect();  // before replacing DOM; removes the old listener/timer owners
+    state.resumeCarry = null;
     $('#player').innerHTML = `
       <div class="p-head">
         <button class="icon-back" data-act="closePlayer">${ICON.back}</button>
         <div class="ttl">${esc(m.name)}<div class="sub" id="pSub">${typeName(m)} · ${m.year}${m.type === 'tv' ? ' · 第' + state.season + '季第' + state.episode + '集' : ''}</div></div>
         <button class="tb-btn" data-act="reload" aria-label="重载"><svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v6h-6"/></svg></button>
       </div>
-      <div class="p-frame" id="pStage"><iframe id="pframe" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
+      <div class="p-frame" id="pStage"><iframe id="pframe" title="网页播放器" class="hide" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>
+        <div class="p-wait" id="pWait" role="status" hidden><span class="p-wait-mark" aria-hidden="true"></span><span class="p-wait-text"></span></div></div>
       <div class="dp-q hide" id="pQ"></div>
       <div class="p-status" id="pStatus"><span class="dot"></span><span id="pMsg">正在准备播放…</span>
         <button class="act" data-act="${hasWeb ? 'nextline' : 'closePlayer'}">${hasWeb ? '换线路' : '返回'}</button></div>
       <div class="p-body">
-        <div class="sec-h"><h3>直连片源</h3><span class="r">自家播放器 · 有声音 · 能拖进度</span></div>
+        <div class="sec-h"><h3>直连片源</h3><span class="r">直连 · 双击暂停/播放</span></div>
         <div class="lines" id="psrc">${MAC.SITES.map((s) => `<button class="line" data-act="src" data-id="${s.id}">
           <b>${esc(s.name)}</b><div class="sub"><span class="h unknown"></span><span class="q">待解析</span></div></button>`).join('')}</div>
-        ${hasWeb ? `<div class="sec-h"><h3>网页线路</h3><span class="r">第三方播放，手势管不到</span></div>
+        ${hasWeb ? `<div class="sec-h"><h3>网页线路</h3><span class="r">网页线路 · 由网页控制</span></div>
         <div class="lines" id="plines">${lines.map((l) => {
-          const st = H.get(l) || 'unknown';
+          const st = webDot(H.get(l));
           return `<button class="line ${l.id === line.id ? 'on' : ''}" data-act="line" data-id="${l.id}">
             <b>${esc(shortLine(l.label))}</b><div class="sub"><span class="h ${st}"></span>
             <span class="q">${m.type === 'movie' ? '正片' : '第' + state.episode + '集'}</span></div></button>`;
         }).join('')}</div>` : ''}
         <div class="sec-h"><h3>选集</h3><span class="r">${m.type === 'tv' ? '换集后自动重播' : '正片'}</span></div>
         <div id="peps">${epRow(m)}</div>
-        <div class="p-empty">直连片源音画和进度都正常。画面停在播放键上就点一下。${hasWeb ? '冷门片会自动退到网页线路。' : ''}</div>
+        <div class="p-empty">直连片源出画且进度前进后才亮绿灯。${hasWeb ? '冷门片会自动退到网页线路。' : ''}</div>
       </div>`;
     $('#player').classList.add('open');
     syncLiveBars();
@@ -602,16 +632,18 @@
     destroyDirect();
     state.direct = null;
     state.directTried = {};
+    state.failedSites.clear();
     state.directAll = [];
-    state.webPicked = false;
-    if (opts && opts.src === 'web' && line) loadLine(m, line);
+    if (line && (lineId || (opts && opts.src === 'web'))) loadLine(m, line);
     else startDirect(m, ctx, lines);
 
     if (hasWeb) {
+      const playerLines = $('#plines');
       H.probeAll(lines, m, ctx).then((res) => {
+        if ($('#plines') !== playerLines) return;
         $$('#plines .line').forEach((btn) => {
           const dot = $('.h', btn);
-          if (dot && res[btn.dataset.id]) dot.className = 'h ' + res[btn.dataset.id];
+          if (dot && res[btn.dataset.id]) dot.className = 'h ' + webDot(res[btn.dataset.id]);
         });
       }).catch(() => {});
     }
@@ -632,13 +664,39 @@
     const st = $('#pStatus');
     const msg = $('#pMsg');
     if (!st || !msg) return;
+    if (kind === 'fail') {
+      setPlayerWaiting('');
+      $$('.dp-kick').forEach((b) => b.remove());
+    }
     st.className = 'p-status' + (kind === 'ok' ? ' ok' : kind === 'fail' ? ' fail' : '');
     msg.textContent = text;
     const act = $('.act', st);
     if (act) { act.textContent = actLabel || '换线路'; act.dataset.act = actName || 'nextline'; }
   }
 
+  function claimDirect() {
+    clearTimeout(state.directTimer);
+    state.directPending = false;
+    state.selecting = 0;
+    return ++state.directRequest;
+  }
+
+  function ownsDirect(request, m, ctx) {
+    return request === state.directRequest && state.m === m && state.season === ctx.season &&
+      state.episode === ctx.episode && $('#player').classList.contains('open');
+  }
+
+  function lastDirectPoint(m, ctx) {
+    const point = state.resume?.checkpoint() || state.resumeCarry;
+    return point?.identity.scope === RESUME.scope(m, ctx) ? point : null;
+  }
+
   function destroyDirect() {
+    if (state.mountCleanup) state.mountCleanup();
+    state.mountCleanup = null;
+    state.resume = null;
+    state.verifiedSite = null;
+    state.directFailed = false;
     if (state.hls) { try { state.hls.destroy(); } catch (e) { /* */ } state.hls = null; }
     const v = $('#pVideo');
     if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* */ } v.remove(); }
@@ -650,6 +708,7 @@
   function hideFrame() {
     const f = $('#pframe');
     if (!f) return;
+    f.onload = f.onerror = null;
     f.src = 'about:blank';
     f.classList.add('hide');
   }
@@ -659,9 +718,14 @@
     if (f) f.classList.remove('hide');
   }
 
+  function webDot(status) {
+    return status === 'fail' || status === 'missing' ? status : 'unknown';
+  }
+
   function chipState(siteId) {
-    if (state.direct && state.direct.site.id === siteId) return 'ok';
-    if ((state.directAll || []).some((r) => r.site.id === siteId)) return 'ok';
+    if (state.failedSites.has(siteId)) return 'fail';
+    if (state.direct && state.direct.site.id === siteId && state.verifiedSite === siteId) return 'ok';
+    if ((state.directAll || []).some((r) => r.site.id === siteId)) return 'unknown';
     if (state.directTried[siteId]) return 'missing';
     return 'unknown';
   }
@@ -675,30 +739,35 @@
       const miss = !hit && state.directTried[s.id];
       return `<button class="line ${s.id === cur ? 'on' : ''}" data-act="src" data-id="${s.id}">
         <b>${esc(s.name)}</b><div class="sub"><span class="h ${chipState(s.id)}"></span>
-        <span class="q">${hit ? esc(String(hit.label || '直连').slice(0, 7)) : miss ? '无匹配' : '待解析'}</span></div></button>`;
+        <span class="q">${state.failedSites.has(s.id) ? '播放失败' : hit ? esc(String(hit.label || '直连').slice(0, 7)) : miss ? '无匹配' : '待解析'}</span></div></button>`;
     }).join('') + `<button class="line" data-act="webfirst"><b>网页线路</b>
       <div class="sub"><span class="h unknown"></span><span class="q">兜底</span></div></button>`;
   }
 
   async function startDirect(m, ctx, lines) {
+    const request = claimDirect();
+    const point = lastDirectPoint(m, ctx);
+    stopVodRecovery();
     state.directPending = true;
     renderSrcChips();
     const web = lines && lines.length;
+    setPlayerWaiting('正在连接片源');
     setStatus('', '正在解析直连片源（' + MAC.SITES.map((s) => s.name).join(' / ') + '）…',
       web ? '改用网页线路' : '关闭', web ? 'webfirst' : 'closePlayer');
     clearTimeout(state.directTimer);
     // 直连解析最多等 3 秒，超时先用网页线路顶上，谁先出来先用谁
     state.directTimer = setTimeout(() => {
-      if (!state.directPending || state.direct || state.loaded) return;
-      if (state.m !== m) return;
+      if (!ownsDirect(request, m, ctx) || !state.directPending || state.direct || state.loaded) return;
       const line = H.firstUsable(lines, m, ctx) || lines[0];
-      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line); }
+      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line, true); }
     }, 3000);
     try {
       let res = null;
       if (state.directSite) res = await MAC.resolveOn(state.directSite, m, ctx).catch(() => null);
+      if (!ownsDirect(request, m, ctx)) return;
       if (!res) {
         const all = await MAC.resolve(m, ctx);
+        if (!ownsDirect(request, m, ctx)) return;
         if (all) { state.directAll = all.all.slice(); res = all.primary; }
       }
       state.directPending = false;
@@ -708,20 +777,18 @@
       if (!(state.directAll || []).some((r) => r.site.id === res.site.id)) state.directAll.push(res);
       if (state.direct) return;
       renderSrcChips();
-      if (state.webPicked) { toast('有直连片源，点「' + res.site.name + '」换成自有播放器'); return; }
-      mountDirect(m, res, ctx);
+      mountDirect(m, res, ctx, point);
     } catch (e) {
+      if (!ownsDirect(request, m, ctx)) return;
       state.directPending = false;
       clearTimeout(state.directTimer);
-      if (state.m !== m) return;
       MAC.SITES.forEach((s) => { state.directTried[s.id] = true; });
       state.direct = null;
       renderSrcChips();
       if (!state.loaded) {
         const line = H.firstUsable(lines, m, ctx) || (lines || [])[0];
         if (line) { setStatus('fail', '直连没匹配到，转到网页线路…'); loadLine(m, line); }
-        else if (m.online) setStatus('fail', '这一家没拿到，点上面另一家片源试试');
-        else setStatus('fail', '这部片暂时没有可用线路');
+        else noVodLine(m, ctx);
       }
     }
   }
@@ -1165,13 +1232,18 @@
 
   SUBS.init();
 
-  // 自己的播放条：播放/暂停 + 进度 + 时间 + 全屏；点画面任意位置也能暂停/继续
+  // 单点只切控件，双点暂停/播放；独立按钮和滑动不参与点按判定。
   function mountControls(wrap, v) {
+    const top=document.createElement('div');
+    top.className='dp-top';
+    top.innerHTML='<button class="icon-back" type="button" aria-label="返回播放器上一页">'+ICON.back+'</button><span class="dp-title"></span>';
+    $('.dp-title',top).textContent=state.m?.name||'离线播放';
+    wrap.appendChild(top);
     const bar = document.createElement('div');
     bar.className = 'dp-bar';
     bar.innerHTML = `<button class="dp-pp" type="button" aria-label="播放/暂停">${ICON.play}</button>
       <span class="dp-t dp-cur">0:00</span>
-      <div class="dp-track" role="slider" aria-label="播放进度">
+      <div class="dp-track" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
         <div class="dp-buf"></div><div class="dp-played"></div><div class="dp-knob"></div>
       </div>
       <span class="dp-t dp-dur">--:--</span>
@@ -1194,6 +1266,9 @@
     const hud = document.createElement('div');
     hud.className = 'dp-hud';
     wrap.appendChild(hud);
+    const prompt=document.createElement('div');
+    prompt.className='dp-tap-prompt';prompt.hidden=true;prompt.setAttribute('role','status');
+    wrap.appendChild(prompt);
 
     const pp = $('.dp-pp', bar);
     const track = $('.dp-track', bar);
@@ -1202,9 +1277,42 @@
     const knob = $('.dp-knob', bar);
     const cur = $('.dp-cur', bar);
     const dur = $('.dp-dur', bar);
-    let spinTimer = null;
-
-    const durOf = () => Number(v.duration) || 0;
+    const blocked='.dp-top,.dp-bar,.dp-kick,.dp-sheet,button,input,textarea,select,a,[contenteditable]';
+    const cleanup=[];
+    let spinTimer=null, chromeTimer=null, cueTimer=null, tapTimer=null, pending=null;
+    let visible=false, disposed=false, scrub=null, press=null;
+    function listen(el,k,handler,opts){
+      el.addEventListener(k,handler,opts); cleanup.push(()=>el.removeEventListener(k,handler,opts));
+    }
+    function setChrome(on){
+      visible=on;wrap.classList.toggle('dp-chrome-visible',on);
+      for(const part of [top,bar]){part.inert=!on;part.setAttribute('aria-hidden',String(!on));}
+    }
+    function idle(){
+      clearTimeout(chromeTimer);chromeTimer=null;
+      if(disposed||v.paused||v.ended||!visible||press||scrub||$('.dp-sheet.on',wrap)||
+         document.activeElement?.matches?.('.dp-top :focus-visible,.dp-bar :focus-visible'))return;
+      chromeTimer=setTimeout(()=>{if(!disposed&&!v.paused&&!$('.dp-sheet.on',wrap))setChrome(false);},3200);
+    }
+    function reveal(){setChrome(true);idle();}
+    function hint(text){
+      clearTimeout(cueTimer);prompt.hidden=false;prompt.textContent=text;
+      cueTimer=setTimeout(()=>{prompt.hidden=true;prompt.textContent='';},900);
+    }
+    function cancelTap(){clearTimeout(tapTimer);tapTimer=null;pending=null;}
+    function togglePlayback(){
+      cancelTap();reveal();
+      if(!v.paused){v.pause();hint('已暂停');}
+      else v.play().then(()=>{if(!disposed&&!v.paused)hint('继续播放');}).catch(()=>{if(!disposed)reveal();});
+    }
+    function single(){cancelTap();if(!disposed){setChrome(!visible);idle();}}
+    function tap(e){
+      if(pending&&e.pointerType===pending.type&&performance.now()-pending.at<=280&&
+         Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<=26){togglePlayback();return;}
+      if(pending)single();
+      pending={at:performance.now(),type:e.pointerType,x:e.clientX,y:e.clientY};tapTimer=setTimeout(single,280);
+    }
+    const durOf = () => Number.isFinite(v.duration) ? Math.max(0,v.duration) : 0;
     // 已缓存到哪：取覆盖当前播放位置的那一段的结尾
     const bufEnd = () => {
       try {
@@ -1225,6 +1333,9 @@
       buf.style.width = ((d ? Math.min(1, bufEnd() / d) : 0) * 100) + '%';
       cur.textContent = fmtT(v.currentTime);
       dur.textContent = d ? fmtT(d) : '--:--';
+      track.setAttribute('aria-valuemax',String(Math.round(d)));
+      track.setAttribute('aria-valuenow',String(Math.round(d?Math.min(d,v.currentTime):0)));
+      track.setAttribute('aria-valuetext',fmtT(v.currentTime));
     };
 
     const showSpin = () => {
@@ -1239,8 +1350,9 @@
 
     const syncPP = () => {
       pp.innerHTML = v.paused ? ICON.play : ICO_PAUSE;
+      pp.setAttribute('aria-label',v.paused?'播放':'暂停');
       const msg = $('#pMsg');
-      if (msg) msg.textContent = v.paused
+      if (msg && document.body.contains(v)) msg.textContent = v.paused
         ? msg.textContent.replace('播放中', '已暂停')
         : msg.textContent.replace('已暂停', '播放中');
     };
@@ -1253,31 +1365,27 @@
       if (d) v.currentTime = ratio * d;
       return ratio;
     };
-    let scrub = false;
-    track.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
-      scrub = true;
-      try { track.setPointerCapture(e.pointerId); } catch (err) { /* */ }
-      seekAt(e.clientX);
-      paint();
-      e.stopPropagation();
+    listen(track,'pointerdown',e=>{
+      if(e.isPrimary===false||e.button!==0)return;
+      cancelTap();scrub={id:e.pointerId};reveal();
+      try{track.setPointerCapture(e.pointerId);}catch(_){}
+      seekAt(e.clientX);paint();e.stopPropagation();
     });
-    track.addEventListener('pointermove', (e) => {
-      if (!scrub) return;
-      seekAt(e.clientX);
-      paint();
-      e.stopPropagation();
+    listen(track,'pointermove',e=>{
+      if(scrub?.id!==e.pointerId)return;seekAt(e.clientX);paint();e.stopPropagation();
     });
-    const endScrub = (e) => {
-      if (!scrub) return;
-      scrub = false;
-      seekAt(e.clientX);
-      paint();
-    };
-    track.addEventListener('pointerup', endScrub);
-    track.addEventListener('pointercancel', () => { scrub = false; });
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])listen(track,type,e=>{
+      if(scrub?.id!==e.pointerId)return;
+      scrub=null;if(e.type==='pointerup'){seekAt(e.clientX);paint();}idle();
+    });
+    listen(track,'keydown',e=>{
+      const d=durOf();
+      if(!d||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      e.preventDefault();cancelTap();reveal();
+      const at=e.key==='Home'?0:e.key==='End'?d:v.currentTime+(e.key==='ArrowLeft'?-5:5);
+      v.currentTime=Math.min(d,Math.max(0,at));paint();
+    });
 
-    // 画面手势：左右滑=快进快退，竖着滑左半屏=亮度、右半屏=音量，轻点=暂停/继续
     const nat = window.LiteFlixNative;
     const volNow = () => {
       if (nat && nat.getVolume) { try { const n = nat.getVolume(); if (n >= 0) return n; } catch (e) { /* 老壳子 */ } }
@@ -1298,25 +1406,24 @@
       if (nat && nat.setBrightness) { try { nat.setBrightness(p); } catch (e) { /* */ } }
       return p;
     };
-    let sw = null;
-    wrap.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.dp-bar') || e.target.closest('.dp-kick')) return;
-      if (e.target.closest('.dp-sheet')) return;      // 面板上的操作不算手势
-      if (e.button !== undefined && e.button !== 0) return;
-      sw = {
-        x: e.clientX, y: e.clientY, axis: '',
-        side: e.clientX < wrap.clientWidth / 2 ? 'l' : 'r',
-        t0: Number(v.currentTime) || 0, to: 0,
-        vol0: volNow(), vol: volNow(),
-        br0: brNow(), br: brNow()
-      };
-    });
-    wrap.addEventListener('pointermove', (e) => {
-      if (!sw) return;
+    listen(wrap,'pointerdown',e=>{
+      if(e.isPrimary===false){cancelTap();press=null;hud.classList.remove('on');return;}
+      if(e.target.closest(blocked)){cancelTap();return;}
+      if(e.button!==0)return;
+      clearTimeout(chromeTimer);
+      const pos=wrap.getBoundingClientRect(), vol=volNow(), bright=brNow();
+      press={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now(),axis:'',to:null,sheet:!!$('.dp-sheet.on',wrap),
+        side:e.clientX-pos.left<pos.width/2?'l':'r',t0:Number(v.currentTime)||0,vol0:vol,vol,br0:bright,br:bright};
+      try{wrap.setPointerCapture(e.pointerId);}catch(_){}
+    },true);
+    listen(wrap,'pointermove',(e) => {
+      const sw=press;
+      if(sw?.id!==e.pointerId||sw.sheet)return;
       const dx = e.clientX - sw.x;
       const dy = e.clientY - sw.y;
       if (!sw.axis) {
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        cancelTap();
         sw.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
       }
       const w = Math.max(320, wrap.clientWidth);
@@ -1342,54 +1449,122 @@
         hud.classList.add('on');
       }
     });
-    const endSwipe = () => {
-      if (!sw) return;
-      const axis = sw.axis;
-      const to = sw.to;
-      sw = null;
-      hud.classList.remove('on');
-      if (axis === 'x') {
-        if (Number.isFinite(to) && to > 0) v.currentTime = to;
-      } else if (!axis) {
-        // 有面板开着时，点画面只收面板，不顺手暂停（用户 2026-12-14 提）
-        if ($('.dp-sheet.on', wrap)) { closeSheets(wrap); sw = null; hud.classList.remove('on'); return; }
-        if (v.paused) v.play().catch(() => {}); else v.pause();
-      }
+    function endSwipe(e){
+      const sw=press;if(sw?.id!==e.pointerId)return;
+      press=null;hud.classList.remove('on');
+      const brief=e.type==='pointerup'&&!sw.axis&&performance.now()-sw.at<500&&
+        Math.abs(e.clientX-sw.x)<12&&Math.abs(e.clientY-sw.y)<12;
+      if(e.type==='pointerup'&&sw.axis==='x'&&Number.isFinite(sw.to))v.currentTime=sw.to;
+      if(brief&&sw.sheet){cancelTap();closeSheets(wrap);reveal();}
+      else if(brief)tap(e);
+      else{cancelTap();idle();}
       paint();
+    }
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])listen(wrap,type,endSwipe);
+    listen(pp,'click',e=>{e.stopPropagation();togglePlayback();});
+    listen($('.dp-fs',bar),'click',e=>{e.stopPropagation();cancelTap();toggleLandscape();reveal();});
+    listen($('button',top),'click',e=>{e.stopPropagation();closePlayer();});
+    listen(wrap,'focusin',e=>{if(e.target.closest('.dp-top,.dp-bar,.dp-sheet'))reveal();});
+    listen(wrap,'focusout',idle);
+    listen(v,'play',()=>{syncPP();reveal();});
+    listen(v,'pause',()=>{hideSpin();syncPP();reveal();syncLiveBars();});
+    listen(v,'playing',()=>{hideSpin();syncPP();idle();syncLiveBars();});
+    listen(v,'canplay',hideSpin);
+    listen(v,'waiting',showSpin);listen(v,'stalled',showSpin);listen(v,'seeking',showSpin);
+    listen(v,'seeked',()=>{paint();if(v.readyState>=3)hideSpin();});
+    listen(v,'timeupdate',()=>{paint();if(v.readyState>=3)hideSpin();});
+    for(const type of ['progress','loadedmetadata','durationchange'])listen(v,type,paint);
+    listen(v,'ended',()=>{syncPP();reveal();});
+    setChrome(true);syncPP();paint();idle();
+    return ()=>{
+      disposed=true;cancelTap();clearTimeout(chromeTimer);clearTimeout(cueTimer);hideSpin();
+      if(bxR)bxR.onclick=null;if(bxS)bxS.onclick=null;cleanup.forEach(fn=>fn());
     };
-    wrap.addEventListener('pointerup', endSwipe);
-    wrap.addEventListener('pointercancel', () => { sw = null; hud.classList.remove('on'); });
-
-    pp.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (v.paused) v.play().catch(() => {}); else v.pause();
-    });
-    $('.dp-fs', bar).addEventListener('click', (e) => { e.stopPropagation(); toggleLandscape(); });
-
-    v.addEventListener('play', syncPP);
-    v.addEventListener('pause', syncPP);
-    v.addEventListener('playing', () => { hideSpin(); syncPP(); syncLiveBars(); });
-    v.addEventListener('pause', () => syncLiveBars());
-    v.addEventListener('canplay', hideSpin);
-    v.addEventListener('waiting', showSpin);
-    v.addEventListener('stalled', showSpin);
-    v.addEventListener('seeking', showSpin);
-    v.addEventListener('seeked', () => { paint(); if (v.readyState >= 3) hideSpin(); });
-    v.addEventListener('timeupdate', () => { paint(); if (v.readyState >= 3) hideSpin(); });
-    v.addEventListener('progress', paint);
-    v.addEventListener('loadedmetadata', paint);
-    v.addEventListener('durationchange', paint);
-    v.addEventListener('ended', syncPP);
-    syncPP();
-    paint();
   }
 
-  function mountDirect(m, res, ctx, seekTo) {
-    state.direct = res;
-    state.directSite = res.site.id;
+  function playbackMetric(event,fields) {
+    try { if(localStorage.getItem('liteflix-play-debug')==='1') console.debug('[liteflix-playback]',event,fields); }
+    catch (_) { /* debugging cannot affect playback */ }
+  }
+  function stopVodRecovery() {
+    const old=state.vodRecovery;
+    state.vodRecovery=null;
+    old?.close();
+  }
+  function recoverVod(m,ctx,options,first,{point,manual,alreadyFailed}={}) {
+    stopVodRecovery();
+    const inView=()=>state.vodRecovery===flow && state.m===m && state.season===ctx.season &&
+      state.episode===ctx.episode && $('#player')?.classList.contains('open');
+    let previous;
+    const flow=RECOVERY.create({mode:'vod',events:window,onMetric:x=>playbackMetric('vod',x),
+      onStart:async ({token,line,reason,checkpoint})=>{
+        if(!inView())return;
+        previous=line;
+        const request=claimDirect();
+        const current=()=>inView()&&flow.current(token)&&ownsDirect(request,m,ctx);
+        if(line.kind==='web'){loadLine(m,line.source,false,flow,token);return;}
+        if(alreadyFailed&&reason==='initial'){flow.fail(token,'no-source');return;}
+        flow.arm(token);
+        if(!line.res){setPlayerWaiting('正在重试');setStatus('','正在重新解析可用线路…','重试','reload');}
+        const initial=reason==='initial'||reason==='manual';
+        let res=initial?line.res:undefined;
+        if(!res&&line.site){
+          if(reason.endsWith('fallback'))res=state.directAll.find(x=>x.site.id===line.site);
+          if(!res)res=await MAC.resolveOn(line.site,m,ctx).catch(()=>null);
+          if(!res)res=line.res;
+        }
+        if(!res&&!line.site){
+          const all=await MAC.resolve(m,{...ctx,fresh:true}).catch(()=>null);
+          if(current()&&all){state.directAll=all.all.slice();res=all.primary;}
+        }
+        if(!current())return;
+        if(!res){flow.fail(token,'no-source');return;}
+        if(!state.directAll.some(x=>x.site.id===res.site.id))state.directAll.push(res);
+        mountDirect(m,res,ctx,checkpoint||(initial?point:null),flow,token);
+      },
+      onAbandon:(_token,reason)=>{
+        if(reason==='startup-timeout'&&previous?.kind==='web'){
+          H.set(previous.source,'fail');
+          const dot=$('#plines .line[data-id="'+previous.source.id+'"] .h');if(dot)dot.className='h fail';
+        }
+        if(reason==='startup-timeout'&&previous?.site)state.failedSites.add(previous.site);
+        clearTimeout(state.playTimer);destroyDirect();state.direct=null;hideFrame();
+      },
+      onWait:({reason,delay})=>{
+        if(!inView())return;
+        renderSrcChips();
+        const message=reason==='no-source'?'没有可用线路，联网后自动重试':'线路暂不可用，正在等待重试';
+        setStatus('fail',message+'（'+Math.round(delay/1000)+' 秒）','立即重试','reload');setPlayerWaiting(message);
+      }
+    });
+    state.vodRecovery=flow;flow.choose(options,first,{manual,checkpoint:point});
+  }
+  function noVodLine(m,ctx){
+    const candidate={key:'catalog',kind:'direct'};
+    recoverVod(m,ctx,[candidate],candidate,{alreadyFailed:true});
+  }
+  function beginDirectRecovery(m,res,ctx,point,manual){
+    const first={key:'direct:'+res.site.id,kind:'direct',site:res.site.id,res};
+    const known=state.directAll.filter(x=>x.site.id!==res.site.id).sort((a,b)=>
+      qualityRank(b.label)-qualityRank(a.label)||(b.score||0)-(a.score||0));
+    const cached=known.map(x=>({key:'direct:'+x.site.id,kind:'direct',site:x.site.id,res:x}));
+    const unknown=MAC.SITES.filter(x=>x.id!==res.site.id&&!known.some(v=>v.site.id===x.id)&&!state.directTried[x.id])
+      .map(x=>({key:'direct:'+x.id,kind:'direct',site:x.id}));
+    const web=LINES.order().filter(x=>LINES.urlFor(x,m,ctx)).map(x=>({key:'web:'+x.id,kind:'web',source:x}));
+    const split=cached.length?0:1;
+    recoverVod(m,ctx,[first,...cached.slice(0,1),...unknown.slice(0,split),...web,...cached.slice(1),...unknown.slice(split)],
+      first,{point,manual});
+  }
+  function mountDirect(m, res, ctx, point, recovery, token) {
+    if (!recovery) { beginDirectRecovery(m,res,ctx,point,false); return; }
+    claimDirect();
     clearTimeout(state.playTimer);
     hideFrame();
     destroyDirect();
+    state.resumeCarry = null;
+    state.direct = res;
+    state.directSite = res.site.id;
+    state.failedSites.delete(res.site.id);
 
     const stage = $('#pStage');
     if (!stage) return;
@@ -1401,65 +1576,121 @@
     v.className = 'dp-video';
     v.playsInline = true;
     v.controls = false;
-    v.autoplay = true;
+    const identity = RESUME.variant(m, ctx, res);
+    v.autoplay = !RESUME.compatible(point?.identity, identity);
     v.preload = 'auto';
+    v.poster = PLAYER_POSTER;
     v.setAttribute('aria-label', '直连播放器');
     wrap.appendChild(v);
     stage.appendChild(wrap);
     // 播放器可能在页面下方，先把它滚到视野中间，否则手势和画面都在屏幕外
     try { stage.scrollIntoView({ block: 'center' }); } catch (e) { /* */ }
-    mountControls(wrap, v);
+    const disposeControls=mountControls(wrap,v);
 
     renderSrcChips();
     const who = res.site.name + ' · ' + String(res.label || 'm3u8');
+    setPlayerWaiting('正在加载画面');
     setStatus('', '直连 ' + who + ' 加载中…', '缓存本集', 'saveOffline');
 
-    const ok = () => {
-      setStatus('ok', '直连 ' + who + ' 播放中（自有播放器）', '缓存本集', 'saveOffline');
-      const p = $('#pQ');
-      if (p) p.classList.remove('hide');
-    };
+    let active = true;
+    const current = () => active && recovery.current(token) && state.direct === res && $('#pVideo') === v &&
+      state.m === m && state.season === ctx.season && state.episode === ctx.episode;
+    const session = RESUME.bind(v, identity, point, {
+      current,
+      onClear: () => { state.resumeCarry = null; recovery.clearProgress(token); },
+      onSettled: (reason) => {
+        if (reason === 'duration' || reason === 'live' || reason === 'timeout') {
+          toast('这条线路不能安全续播，从当前线路开头播放');
+        }
+        if (reason==='resumed'&&point&&Number.isFinite(v.currentTime)) playbackMetric('vod-resume',{offsetSeconds:v.currentTime-point.at});
+        nudge();
+      },
+      onConfirmed: () => {
+        recovery.progressed(token,session.checkpoint());
+        removeOverlay();
+        setPlayerWaiting('');
+        state.verifiedSite = res.site.id;
+        state.failedSites.delete(res.site.id);
+        renderSrcChips();
+        setStatus('ok', '直连 ' + who + ' 播放中', '缓存本集', 'saveOffline');
+      },
+      onInterrupted: (event) => {
+        state.verifiedSite = null;
+        if (event === 'error') state.failedSites.add(res.site.id);
+        renderSrcChips();
+        const text = { pause: '已暂停', waiting: '缓冲中…', seeking: '正在定位…', ended: '已结束', error: '播放失败' };
+        setPlayerWaiting(event === 'waiting' ? '正在缓冲' : '');
+        setStatus(event === 'error' ? 'fail' : '', '直连 ' + who + ' ' + text[event], '缓存本集', 'saveOffline');
+      }
+    });
+    state.resume = session;
+    if (session.initial === 'identity') toast('这条线路的影片版本或分集无法确认，不继承进度');
 
-    // 有些机器/切源后会拦住自动播放，给一个点一下就能起的遮罩，别让画面干停着
+    // Keep automatic playback closed until the replacement metadata and seek have settled.
     let overlay = null;
+    let inPlay = false;
     const removeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } };
     const showOverlay = () => {
-      if (overlay || !document.body.contains(v)) return;
+      if ((overlay && overlay.isConnected) || !current() || !v.paused || v.error ||
+          state.directFailed || $('#pStatus')?.classList.contains('fail')) return;
+      setPlayerWaiting('');
       overlay = document.createElement('button');
       overlay.className = 'dp-kick';
       overlay.type = 'button';
-      overlay.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>点一下开始播放</span>';
-      overlay.onclick = () => { removeOverlay(); v.play().catch(() => {}); };
+      overlay.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l10-7z"/></svg><span>播放</span>';
+      recovery.disarm(token);
+      overlay.onclick = () => { recovery.arm(token); nudge(); };
       wrap.appendChild(overlay);
-      setStatus('', '直连 ' + who + '：点一下画面中间的播放键', '缓存本集', 'saveOffline');
+      setStatus('', '点「播放」开始观看', '缓存本集', 'saveOffline');
     };
     const nudge = () => {
-      if (!document.body.contains(v) || !v.paused) return;
-      v.play().then(removeOverlay).catch(showOverlay);
+      if (!session.allowsPlay() || !v.paused || inPlay || state.directFailed) return;
+      inPlay = true;
+      v.play().then(() => { if (current()) removeOverlay(); }).catch((e) => {
+        if (e?.name === 'NotAllowedError') showOverlay();
+      }).finally(() => { inPlay = false; });
     };
     v.addEventListener('loadeddata', nudge);
-    v.addEventListener('playing', () => { removeOverlay(); ok(); });
-    setTimeout(() => { if (v.paused) nudge(); }, 2500);
+    v.addEventListener('timeupdate',()=>{if(current()&&state.verifiedSite===res.site.id&&!v.seeking&&!v.paused)recovery.progressed(token,session.checkpoint());});
+    v.addEventListener('playing',()=>recovery.arm(token));
+    v.addEventListener('pause',()=>{if(current()&&v.readyState>=2)recovery.disarm(token);});
+    const playTimer = setTimeout(nudge, 2500);
+    let recovered = false;
+    const failed = () => {
+      if (!current() || state.directFailed) return;
+      state.directFailed = true;
+      state.verifiedSite = null;
+      state.failedSites.add(res.site.id);
+      recovery.fail(token,'fatal');
+    };
 
     // 缓冲监测：短时间反复缓冲，或一次缓冲超 8 秒，就自动换一家更稳的源
     const bornAt = Date.now();
+    const frameRequest=v.requestVideoFrameCallback?.(()=>{if(current())playbackMetric('vod-first-decoded-frame',{elapsedMs:Date.now()-bornAt});});
     let stalls = 0;
     let stallStart = 0;
     let stallAcc = 0;
     let stallTimer = null;
     let swFired = false;
     const swOnce = () => {
-      if (swFired) return;
-      if (!state.m || state.m.key !== m.key) return;
-      // 片子还没真正播起来就别换（起播慢交给 hls 报错走 nextDirect），否则会拿 0 秒进度去换源
-      if (v.currentTime < 8) return;
+      if (swFired || !current() || state.selecting || v.paused) return;
+      const pos = session.checkpoint();
+      if (!pos || pos.at < 8) return;
+      // HLS can nudge the stuck playhead a fraction of a second. Do not
+      // mistake that for a pending seek to a different part of the video.
+      if (v.seeking && Math.abs(v.currentTime - pos.at) > 1.5) return;
       swFired = true;
-      stallSwitch(m, res, ctx, Number(v.currentTime) || 0);
+      recovery.progressed(token,pos);
+      recovery.fail(token,'stall');
     };
     const beginStall = () => {
+      if (!current() || !session.allowsPlay() || v.paused || v.seeking) return;
       if (!stallStart) stallStart = Date.now();
-      clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => { if (v.readyState < 3) swOnce(); }, 8000);
+      if (stallTimer !== null) return;
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        if (v.readyState < 3) swOnce();
+      }, 8000);
     };
     const endStall = () => {
       if (stallStart) { stallAcc += Date.now() - stallStart; stallStart = 0; }
@@ -1473,46 +1704,39 @@
       const young = Date.now() - bornAt < 180000;
       if (young && stalls >= 3 && stallAcc > 6000) swOnce();
     });
-    // 换源时把进度带过去，别让用户从头看。hls 起播会把 currentTime 抹回 0，
-    // 所以不能只 seek 一次，要在几次事件里一直怼到它真到位为止。
-    let seekTries = 0;
-    let seekTimer = null;
-    const doSeek = () => {
-      if (!(seekTo > 0) || !document.body.contains(v) || seekTries >= 3) return;
-      if (v.readyState < 3 || !(v.duration > 1)) return;
-      if (Math.abs(v.currentTime - seekTo) < 2) { seekTries = 3; return; }
-      seekTries++;
-      try { v.currentTime = seekTo; } catch (e) { /* */ }
-      clearTimeout(seekTimer);
-      seekTimer = setTimeout(doSeek, 900);
+    state.mountCleanup = () => {
+      active = false;
+      disposeControls?.();
+      if(frameRequest!==undefined)v.cancelVideoFrameCallback?.(frameRequest);
+      endStall();
+      if(stalls>0)playbackMetric('vod-buffering',{count:stalls,totalMs:stallAcc});
+      clearTimeout(stallTimer);
+      clearTimeout(playTimer);
+      session.dispose();
     };
-    if (seekTo > 0) {
-      ['canplay', 'playing'].forEach((ev) => v.addEventListener(ev, doSeek));
-    }
 
     if (window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({
         maxBufferLength: 24,
-        backBufferLength: 40,
-        // 卡顿换源时从原进度接着播，不要从头开始
-        startPosition: seekTo > 0 ? seekTo : -1
+        backBufferLength: 40
       });
       state.hls = hls;
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-        if (seekTo > 0) { try { hls.startLoad(seekTo); } catch (e) { /* */ } }
+        if (!current()) return;
         buildQuality(m, res, ctx);
-        v.play().catch(() => { /* 用户手动点 */ });
-        ok();
+        nudge();
       });
       // 广告：解析出区间后，播到里面就自动跳过去（不删分片，判错也不丢内容）
       state.ads = [];
       state.adSkips = 0;
       hls.on(window.Hls.Events.LEVEL_LOADED, (evt, data) => {
+        if (!current()) return;
+        if (data?.details?.live) session.onLive();
         const found = adWindows(data && data.details);
         if (found.length) state.ads = found;
       });
       const skipAd = () => {
-        if (SET.get().skipAds === false) return;
+        if (!session.allowsPlay() || SET.get().skipAds === false) return;
         if (!state.ads || !state.ads.length || !document.body.contains(v)) return;
         if (state.adSkips >= 20) return;
         const t = Number(v.currentTime) || 0;
@@ -1527,29 +1751,32 @@
 
       hls.on(window.Hls.Events.LEVEL_SWITCHED, () => {
         const cur = $('#pQ .on');
-        if (cur && cur.dataset.l === '-1' && hls.levels[hls.currentLevel]) {
+        if (current() && state.verifiedSite === res.site.id && !v.paused && !v.seeking && v.readyState >= 2 &&
+            cur && cur.dataset.l === '-1' && hls.levels[hls.currentLevel]) {
           const h = hls.levels[hls.currentLevel].height;
           setStatus('ok', '直连 ' + who + (h ? ' · ' + h + 'P' : '') + ' 播放中', '缓存本集', 'saveOffline');
         }
       });
       hls.on(window.Hls.Events.ERROR, (evt, data) => {
-        if (!data || !data.fatal) return;
-        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { nextDirect(m, res, ctx); } return; }
-        nextDirect(m, res, ctx);
+        if (!current() || !data || !data.fatal) return;
+        if (!recovered && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+          recovered = true;
+          try { hls.recoverMediaError(); return; } catch (_) { /* fail over */ }
+        }
+        failed();
       });
       hls.loadSource(res.url);
       hls.attachMedia(v);
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
       v.src = res.url;
-      v.play().catch(() => { /* 用户手动点 */ });
-      v.addEventListener('loadedmetadata', ok, { once: true });
+      nudge();
     } else {
       setStatus('fail', '这台设备不支持 HLS 直连，转网页线路…');
-      nextDirect(m, res, ctx);
+      failed();
       return;
     }
 
-    v.addEventListener('error', () => { if (v.currentTime === 0) nextDirect(m, res, ctx); });
+    v.addEventListener('error', failed);
   }
 
   // 标签上的画质，用来在自动换源时优先挑 “更好的那家”
@@ -1562,99 +1789,78 @@
     return 0;
   }
 
-  // 卡顿自动换源：尽量换到「不差于当前画质」的源；实在只有更差的，也换（流畅优先）并说明
-  async function stallSwitch(m, from, ctx, pos) {
-    if (!state.m || state.m.key !== m.key) return;
-    if (!state.autoSw) state.autoSw = { n: 0, last: 0 };
-    if (state.autoSw.n >= 2) {
-      toast('这边网络不太稳，已经换过两次了，还卡就手动点上面别的源');
-      return;
+  async function nextDirect(m, failed, ctx) {
+    if (state.m !== m || state.season !== ctx.season || state.episode !== ctx.episode ||
+        (failed && state.direct !== failed)) return;
+    if (state.selecting) return;
+    const point = lastDirectPoint(m, ctx);
+    stopVodRecovery();
+    const request = claimDirect();
+    if (failed?.site) {
+      state.directTried[failed.site.id] = true;
+      state.failedSites.add(failed.site.id);
     }
-    // 冷却 90 秒：刚换过去又要换，只会来回折腾
-    if (state.autoSw.last && Date.now() - state.autoSw.last < 90000) return;
-    state.autoSw.n++;
-    state.autoSw.last = Date.now();
-    const curId = from && from.site ? from.site.id : null;
-    const curRank = qualityRank(from && from.label);
-    if (curId) state.directTried[curId] = true;
-
-    const seen = (state.directAll || []).filter((r) => r.site.id !== curId && !state.directTried[r.site.id]);
-    const byQuality = (a, b) => qualityRank(b.label) - qualityRank(a.label) || (b.score || 0) - (a.score || 0);
-    const good = seen.slice().sort(byQuality).find((r) => qualityRank(r.label) >= curRank);
-    if (good) {
-      switchToSource(m, from, ctx, pos, good);
-      return;
-    }
-
-    // 已经解析过的都不够好：再去现问最多两家没试过的
-    const rest = MAC.SITES.filter((s) => !state.directTried[s.id] && s.id !== curId).slice(0, 2);
-    const got = (await Promise.all(rest.map((s) => MAC.resolveOn(s.id, m, ctx)
-      .then((r) => { state.directTried[s.id] = true; return r; })
-      .catch(() => { state.directTried[s.id] = true; return null; })))).filter(Boolean);
-    got.forEach((r) => { if (!state.directAll.some((x) => x.site.id === r.site.id)) state.directAll.push(r); });
-    const freshGood = got.slice().sort(byQuality).find((r) => qualityRank(r.label) >= curRank);
-    if (freshGood) { switchToSource(m, from, ctx, pos, freshGood); return; }
-    // 其他家画质更低就不自动降级了，只提醒一句，让用户自己决定
-    toast('这边网络有点卡，但其他家画质更低，先不给你换');
-    return;
-  }
-
-  function switchToSource(m, from, ctx, pos, pick) {
-    // 防御：绝不「换成当前这家」，那等于重启一次播放
-    if (state.direct && state.direct.site && state.direct.site.id === pick.site.id) return;
-    state.directTried[pick.site.id] = true;
-    const label = pick.site.name + (pick.label ? ' · ' + pick.label : '');
-    toast('有点卡，已自动换到 ' + label);
-    setStatus('', '卡顿，已换到 ' + pick.site.name + '，从 ' + fmtT(pos) + ' 接着播…', '缓存本集', 'saveOffline');
-    mountDirect(m, pick, ctx, pos);
-  }
-
-  async function nextDirect(m, failed, ctx, opts) {
-    if (failed && failed.site) state.directTried[failed.site.id] = true;
-    if (state.direct) state.directTried[state.direct.site.id] = true;
+    destroyDirect();
+    state.direct = null;
+    state.resumeCarry = point;
     renderSrcChips();
-    const rest = MAC.SITES.filter((s) => !state.directTried[s.id]);
-    if (!rest.length) {
-      const why = opts && opts.why;
-      destroyDirect();
-      state.direct = null;
-      showFrame();
-      renderSrcChips();
-      setStatus('fail', why ? why + '，直连都不行，转网页线路…' : '直连片源都试过了，转网页线路…');
-      if (why) toast('直连都卡，先给你切网页线路');
-      const line = H.firstUsable(LINES.order().filter((l) => LINES.urlFor(l, m, ctx)), m, ctx);
-      if (line) loadLine(m, line);
-      else setStatus('fail', '这部片暂时没有可用线路');
+    const rest = MAC.SITES.filter((site) => !state.directTried[site.id]);
+    for (const site of rest) {
+      if (!ownsDirect(request, m, ctx)) return;
+      state.directTried[site.id] = true;
+      setPlayerWaiting('正在切换线路');
+      setStatus('', '上一条线不可用，正在接入 ' + site.name + '…', '改用网页线路', 'webfirst');
+      let res = state.directAll.find((r) => r.site.id === site.id);
+      if (!res) res = await MAC.resolveOn(site.id, m, ctx).catch(() => null);
+      if (!ownsDirect(request, m, ctx)) return;
+      if (!res) continue;
+      if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
+      mountDirect(m, res, ctx, point);
       return;
     }
-    const site = rest[0];
-    state.directTried[site.id] = true;
-    const why = opts && opts.why ? opts.why + '，' : '';
-    setStatus('', why + '直连切到 ' + site.name + '…', '改用网页线路', 'webfirst');
-    const res = await MAC.resolveOn(site.id, m, ctx).catch(() => null);
-    if (!res) { nextDirect(m, { site: { id: site.id } }, ctx, opts); return; }
-    if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
-    mountDirect(m, res, ctx, opts && opts.seekTo);
+    showFrame();
+    renderSrcChips();
+    const line = H.firstUsable(LINES.order().filter((l) => LINES.urlFor(l, m, ctx)), m, ctx);
+    if (line) loadLine(m, line);
+    else setStatus('fail', '这部片暂时没有可用线路，可以重试', '重试', 'reload');
   }
 
   async function switchDirect(siteId) {
     const m = state.m;
     if (!m) return;
     const ctx = { season: state.season, episode: state.episode };
-    if (state.direct && state.direct.site.id === siteId) return;
-    const known = (state.directAll || []).find((r) => r.site.id === siteId);
-    if (known) { mountDirect(m, known, ctx); return; }
-    setStatus('', '正在解析 ' + siteId + '…');
-    const res = await MAC.resolveOn(siteId, m, ctx).catch(() => null);
-    if (!res) { state.directTried[siteId] = true; renderSrcChips(); toast('这家没有这部片'); return; }
+    if (state.direct?.site.id === siteId && !state.directFailed && !state.selecting) return;
+    const held=state.vodRecovery;
+    held?.hold();
+    const request = claimDirect();
+    const fallbackPoint = lastDirectPoint(m, ctx);
+    state.selecting = request;
+    let res = state.directAll.find((r) => r.site.id === siteId);
+    if (!res) {
+      setStatus('', '正在解析 ' + siteId + '…');
+      res = await MAC.resolveOn(siteId, m, ctx).catch(() => null);
+    }
+    if (!ownsDirect(request, m, ctx)) return;
+    state.selecting = 0;
+    if (!res) {
+      held?.release();
+      state.directTried[siteId] = true;
+      renderSrcChips();
+      if (state.directFailed && state.direct) nextDirect(m, state.direct, ctx);
+      else if (state.direct) setStatus('', '当前线路没切换，仍保留原播放器', '重试换线', 'nextline');
+      else setStatus('fail', '这家没有这部片，可以换一家或重试', '重试', 'reload');
+      return;
+    }
     if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
-    mountDirect(m, res, ctx);
+    delete state.directTried[siteId];
+    beginDirectRecovery(m,res,ctx,lastDirectPoint(m,ctx)||fallbackPoint,true);
   }
 
   function useWebLines() {
     const m = state.m;
     if (!m) return;
-    state.webPicked = true;
+    claimDirect();
+    state.resumeCarry = null;
     const ctx = { season: state.season, episode: state.episode };
     destroyDirect();
     state.direct = null;
@@ -1663,7 +1869,7 @@
     const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
     const line = H.firstUsable(lines, m, ctx) || lines[0];
     if (line) loadLine(m, line);
-    else setStatus('fail', '没有可用的网页线路');
+    else noVodLine(m,ctx);
   }
 
   /* ---------------- 真下载：交给壳子的原生下载器 ---------------- */
@@ -1713,7 +1919,30 @@
     }, 800);
   }
 
+  // 解析清单、拿到 metadata、甚至 play() 成功都不能说明画面已动。
+  // 只检查当前 video：playing 后有图像尺寸、可用画面数据和自然前进的时间轴。
+  function observePlayback(v, current, report) {
+    let anchor = null, confirmed = false;
+    v.addEventListener('playing', () => { anchor = v.currentTime; });
+    v.addEventListener('seeked', () => { if (anchor !== null) anchor = v.currentTime; });
+    v.addEventListener('timeupdate', () => {
+      if (confirmed || anchor === null || !current() || v.paused || v.seeking || v.ended) return;
+      if (v.readyState < 2 || !(v.videoWidth > 0 && v.videoHeight > 0) || !(v.currentTime > anchor)) return;
+      confirmed = true;
+      report('playing');
+    });
+    ['pause', 'waiting', 'ended', 'error'].forEach((event) => v.addEventListener(event, () => {
+      anchor = null;
+      if ((!confirmed && event !== 'error' && event !== 'ended') || !current()) return;
+      confirmed = false;
+      report(event);
+    }));
+  }
+
   function openOfflinePlayer(it) {
+    stopVodRecovery();
+    claimDirect();
+    state.resumeCarry = null;
     clearTimeout(state.playTimer);
     destroyDirect();
     state.m = null;
@@ -1722,19 +1951,24 @@
       <div class="p-head"><button class="icon-back" data-act="closePlayer">${ICON.back}</button>
         <div class="ttl">${esc(it.name || it.id)}<div class="sub">离线缓存 · ${mb(it.bytes)}</div></div></div>
       <div class="p-frame" id="pStage"><div class="dp-wrap" id="pWrap">
-        <video id="pVideo" class="dp-video" playsinline controls autoplay></video></div></div>
-      <div class="p-status ok" id="pStatus"><span class="dot"></span><span id="pMsg">正在读取本地文件…</span></div>
+        <video id="pVideo" class="dp-video" poster="${PLAYER_POSTER}" playsinline controls autoplay></video></div></div>
+      <div class="p-status" id="pStatus"><span class="dot"></span><span id="pMsg">正在读取本地文件…</span></div>
       <div class="p-body"><div class="p-empty">这一段存在手机里，不联网也能看。删掉缓存这里就打不开了。</div></div>`;
     $('#player').classList.add('open');
     const v = $('#pVideo');
     v.controls = false;
-    mountControls($('#pWrap'), v);
+    state.mountCleanup=mountControls($('#pWrap'),v);
     const url = 'https://offline.liteflix.local/' + encodeURIComponent(it.id) + '/index.m3u8';
+    const current = () => $('#pVideo') === v;
+    observePlayback(v, current, (event) => {
+      const status = { playing: '离线播放中，不联网', waiting: '正在读取本地文件…', pause: '已暂停', ended: '已结束', error: '缓存读取失败' };
+      setStatus(event === 'playing' ? 'ok' : event === 'error' ? 'fail' : '', status[event]);
+    });
     if (window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({ maxBufferLength: 24 });
       state.hls = hls;
-      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); setStatus('ok', '离线播放中，不联网'); });
-      hls.on(window.Hls.Events.ERROR, (e, d) => { if (d && d.fatal) setStatus('fail', '这个缓存读不出来：' + (d.details || d.type || '')); });
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { if (current()) v.play().catch(() => {}); });
+      hls.on(window.Hls.Events.ERROR, (e, d) => { if (current() && d && d.fatal) setStatus('fail', '这个缓存读不出来：' + (d.details || d.type || '')); });
       hls.loadSource(url);
       hls.attachMedia(v);
     } else {
@@ -1742,15 +1976,26 @@
     }
   }
 
-  function loadLine(m, line) {
-    const frame = $('#pframe');
-    if (!frame) return;
+  function loadLine(m,line,concurrentDirect,recovery,token) {
+    if(!concurrentDirect&&!recovery){
+      const ctx={season:state.season,episode:state.episode};
+      const lines=LINES.order().filter(x=>x.id!==line.id&&LINES.urlFor(x,m,ctx));
+      const options=[line,...lines].map(source=>({key:'web:'+source.id,kind:'web',source}));
+      recoverVod(m,ctx,options,options[0],{manual:true});return;
+    }
+    const old = $('#pframe');
+    if (!old) return;
+    const request = concurrentDirect ? state.directRequest : claimDirect();
+    const frame = old.cloneNode(false);
+    old.onload = old.onerror = null;
+    setPlayerWaiting('');
+    state.resumeCarry = null;
     destroyDirect();
     state.direct = null;
-    showFrame();
     renderSrcChips();
     const ctx = { season: state.season, episode: state.episode };
     const url = LINES.urlFor(line, m, ctx);
+    const current = () => (!recovery||recovery.current(token))&&ownsDirect(request,m,ctx)&&$('#pframe')===frame&&!state.direct;
     state.lineId = line.id;
     state.loaded = false;
     const st = $('#pStatus'), msg = $('#pMsg');
@@ -1760,17 +2005,27 @@
     const sub = $('#pSub');
     if (sub) sub.textContent = typeName(m) + ' · ' + m.year + (m.type === 'tv' ? ' · 第' + state.season + '季第' + state.episode + '集' : '');
     frame.onload = () => {
+      if (!current()) return;
       state.loaded = true;
+      clearTimeout(state.playTimer);
+      recovery?.loadedWeb(token);
       const s = $('#pStatus');
-      if (s) { s.className = 'p-status ok'; }
+      if (s) { s.className = 'p-status'; }
       const m2 = $('#pMsg');
-      if (m2) m2.textContent = shortLine(line.label) + ' 已加载，若画面空白点一下中间播放键';
+      if (m2) m2.textContent = shortLine(line.label) + ' 网页已打开，播放未确认。手势由网页控制';
     };
-    try { frame.src = url; } catch { toast('这条线路地址拼不出来'); }
+    frame.onerror=()=>{if(recovery&&current())recovery.fail(token,'fatal');};
+    try { frame.src = url; old.replaceWith(frame); showFrame(); }
+    catch { if(recovery)recovery.fail(token);else toast('这条线路地址拼不出来');return; }
+    if(recovery){
+      if(SET.get().autoSkip!==false) recovery.arm(token);
+      else state.playTimer=setTimeout(()=>{if(current()&&!state.loaded)setStatus('fail','网页线路未加载，可重试或手动换线','重试','reload');},12000);
+      return;
+    }
 
     clearTimeout(state.playTimer);
     state.playTimer = setTimeout(() => {
-      if (state.loaded) return;
+      if (!current() || state.loaded) return;
       const skip = SET.get().autoSkip !== false;
       const s = $('#pStatus'), mm = $('#pMsg');
       if (s) s.className = 'p-status fail';
@@ -1798,6 +2053,7 @@
   }
 
   function closePlayer() {
+    stopVodRecovery();
     // 播放器把窗口亮度接管过，退出时还给系统，不然后面整个 App 都偏暗
     const nb = window.LiteFlixNative;
     if (nb && nb.setBrightness) { try { nb.setBrightness(-1); } catch (e) { /* */ } }
@@ -1809,8 +2065,8 @@
     clearTimeout(state.playTimer);
     clearInterval(state.dlTimer);
     state.dlTimer = null;
-    clearTimeout(state.directTimer);
-    state.directPending = false;
+    claimDirect();
+    state.resumeCarry = null;
     destroyDirect();
     state.direct = null;
     const f = $('#pframe');
@@ -2106,10 +2362,17 @@
         break;
       }
       case 'reload': {
+        if(state.vodRecovery?.retry()!==undefined)break;
         const m = state.m;
         if (!m) break;
-        if (state.direct) mountDirect(m, state.direct, { season: state.season, episode: state.episode });
-        else { const l = LINES.order().find((x) => x.id === state.lineId); if (l) loadLine(m, l); }
+        const ctx = { season: state.season, episode: state.episode };
+        if (state.direct) mountDirect(m, state.direct, ctx, lastDirectPoint(m, ctx));
+        else {
+          const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
+          const activeWeb = lines.find((l) => l.id === state.lineId);
+          if (activeWeb && state.loaded && !state.resumeCarry) loadLine(m, activeWeb);
+          else { state.directTried = {}; startDirect(m, ctx, lines); }
+        }
         break;
       }
       case 'closePlayer': closePlayer(); break;
@@ -2192,7 +2455,6 @@
         render();
         break;
       case 'live':
-        state.liveTry = 0;
         openLive(Number(t.dataset.i));
         break;
       case 'lclose': closeLive(); break;
@@ -2204,6 +2466,7 @@
         else liveSheet(true);
         break;
       }
+      case 'lplaypause': toggleLivePlayback(); break;
       case 'lsheet': liveSheet(false); break;
       case 'lfs': toggleLiveFull(); break;
       case 'lgroup': state.liveSheetGroup = t.dataset.g; renderLiveSheet(); break;
@@ -2215,7 +2478,8 @@
       case 'lretry': {
         const all = liveAll();
         const ch = all[state.liveCh];
-        if (ch) playLive(ch.url);
+        if(state.liveGesture){state.liveGesture();break;}
+        if(ch&&state.liveRecovery?.retry()===undefined)openLive(state.liveCh);
         break;
       }
       case 'lprev': {
@@ -2370,16 +2634,20 @@
     if (box.dataset.built === '1') return box;
     box.dataset.built = '1';
     box.innerHTML = `
-      <div class="lp-stage" data-act="ltoggle"><video id="lvVideo" playsinline autoplay></video></div>
-      <div class="lp-ui" id="lpUi">
+      <div class="lp-stage"><video id="lvVideo" playsinline autoplay></video></div>
+      <div class="dp-tap-prompt lp-tap-prompt" id="lpTapHint" role="status" hidden></div>
+      <div class="lp-recovery" id="lpWait" role="status" hidden><span></span><button data-act="lretry">立即重试</button></div>
+      <div class="lp-ui" id="lpUi" inert aria-hidden="true">
         <div class="lp-head">
           <button class="icon-back" data-act="lclose" aria-label="退出直播">${ICON.back}</button>
           <div class="ttl"><span id="lpName">直播</span><small id="lpMeta">正在连接…</small></div>
           <button class="lp-btn" id="lpFs" data-act="lfs" aria-label="全屏">${ICO_FULL}</button>
         </div>
         <div class="lp-foot">
+          <button type="button" id="lpPlayPause" data-act="lplaypause">暂停</button>
+          <button type="button" data-act="ltoggle">频道</button>
           <button data-act="lprev">上一个</button>
-          <button data-act="lretry">重新连接</button>
+          <button data-act="lretry">重试</button>
           <button data-act="lnext">下一个</button>
           <button data-act="lpage" id="lpPage" style="display:none">官网</button>
         </div>
@@ -2390,31 +2658,111 @@
         <div class="lv-groups" id="lpGroups"></div>
         <div class="lv-grid" id="lpGrid"></div>
       </div>`;
+    state.liveCancelGesture=mountLiveGestures($('.lp-stage',box),box);
     return box;
   }
 
-  // 控件浮层：点一下画面就出来，3.6 秒没事自动收（换台面板开着时不收）
+  function mountLiveGestures(stage,box){
+    let press=null,first=null,timer=null;
+    function cancel(){clearTimeout(timer);timer=null;first=null;press=null;}
+    function single(){
+      clearTimeout(timer);timer=null;first=null;
+      if(box.classList.contains('open'))liveUi(!$('#lpUi').classList.contains('on'),true);
+    }
+    stage.addEventListener('pointerdown',e=>{
+      if(!box.classList.contains('open'))return;
+      if(e.isPrimary===false){cancel();return;}
+      if(e.button!==0)return;
+      clearTimeout(state.lpUiTimer);
+      press={id:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now(),sheet:!!$('#lpSheet')?.classList.contains('on')};
+      try{stage.setPointerCapture(e.pointerId);}catch(_){}
+    });
+    stage.addEventListener('pointermove',e=>{
+      if(press?.id!==e.pointerId)return;
+      if(Math.abs(e.clientX-press.x)>=12||Math.abs(e.clientY-press.y)>=12){
+        cancel();
+        if($('#lpUi').classList.contains('on'))liveUi(true,true);
+      }
+    });
+    stage.addEventListener('pointerup',e=>{
+      const hit=press;press=null;
+      if(hit?.id!==e.pointerId)return;
+      if(performance.now()-hit.time>=500||Math.abs(e.clientX-hit.x)>=12||Math.abs(e.clientY-hit.y)>=12){
+        cancel();if($('#lpUi').classList.contains('on'))liveUi(true,true);return;
+      }
+      if(hit.sheet){cancel();liveSheet(false);return;}
+      if(first&&e.pointerType===first.type&&performance.now()-first.time<=280&&Math.hypot(e.clientX-first.x,e.clientY-first.y)<=26){
+        cancel();toggleLivePlayback();return;
+      }
+      if(first)single();
+      first={x:e.clientX,y:e.clientY,type:e.pointerType,time:performance.now()};
+      timer=setTimeout(single,280);
+    });
+    for(const type of ['pointercancel','lostpointercapture'])stage.addEventListener(type,e=>{
+      // Normal implicit release after a completed tap must not cancel its pending single tap.
+      if(press?.id===e.pointerId){cancel();if($('#lpUi').classList.contains('on'))liveUi(true,true);}
+    });
+    return cancel;
+  }
+
+  function clearLiveTapHint(){
+    clearTimeout(state.liveHintTimer);state.liveHintTimer=null;
+    const hint=$('#lpTapHint');if(hint){hint.hidden=true;hint.textContent='';}
+  }
+  function showLiveTapHint(text){
+    clearLiveTapHint();
+    const hint=$('#lpTapHint');if(!hint)return;
+    hint.textContent=text;hint.hidden=false;
+    state.liveHintTimer=setTimeout(clearLiveTapHint,900);
+  }
+  function syncLivePlayButton(){
+    const btn=$('#lpPlayPause'), v=$('#lvVideo');
+    if(btn&&v){btn.textContent=v.paused?'播放':'暂停';btn.setAttribute('aria-label',v.paused?'播放直播':'暂停直播');}
+  }
+  function toggleLivePlayback(){
+    if(!$('#liveplay')?.classList.contains('open'))return;
+    state.liveCancelGesture?.();
+    const v=$('#lvVideo'), flow=state.liveRecovery;
+    if(!v||!flow)return;
+    liveUi(true,true);
+    if(!v.paused){
+      state.liveUserPaused=true;flow.hold();v.pause();
+      syncLivePlayButton();liveUi(true,false);syncLiveBars();showLiveTapHint('已暂停');
+      return;
+    }
+    state.liveUserPaused=false;flow.release();
+    if($('#lvVideo')!==v)return; // a pending fatal caused mount of a new attempt
+    if(state.liveGesture){state.liveGesture();return;}
+    if(!v.currentSrc&&!v.src){flow.retry();return;}
+    v.play().then(()=>{
+      if($('#lvVideo')===v&&state.liveRecovery===flow&&!v.paused){showLiveTapHint('继续播放');liveUi(true,true);}
+    }).catch(()=>{if($('#lvVideo')===v)liveUi(true,false);});
+  }
+
+  // 控件浮层：画面单点显隐，双点暂停/播放；暂停时保留已经显示的控件。
   function liveUi(show, autoHide) {
     const ui = $('#lpUi');
     if (!ui) return;
     clearTimeout(state.lpUiTimer);
     ui.classList.toggle('on', !!show);
-    if (show && autoHide !== false) {
-      state.lpUiTimer = setTimeout(() => {
-        const sh = $('#lpSheet');
-        if (!sh || !sh.classList.contains('on')) ui.classList.remove('on');
-      }, 3600);
+    ui.inert=!show;
+    ui.setAttribute('aria-hidden',String(!show));
+    if(show&&autoHide!==false&&!state.liveUserPaused) {
+      state.lpUiTimer=setTimeout(()=>{
+        if(!state.liveUserPaused&&!$('#lpSheet')?.classList.contains('on'))liveUi(false,false);
+      },3200);
     }
   }
 
   function liveSheet(open) {
+    state.liveCancelGesture?.();
     const sh = $('#lpSheet');
     if (!sh) return;
     const want = open === undefined ? !sh.classList.contains('on') : !!open;
     if (want) renderLiveSheet();
     sh.classList.toggle('on', want);
     if (want) liveUi(true, false);
-    else liveUi(false);
+    else liveUi(true,true);
   }
 
   function renderLiveSheet() {
@@ -2447,14 +2795,29 @@
     try { window.open(url, '_blank'); } catch (e) { /* */ }
   }
 
-  function openLive(i, keepTry) {
+  function openLive(i) {
     const all = liveAll();
     if (!all[i]) return;
     if (!all[i].url && all[i].page) { openExternal(all[i].page); return; }
     const box = buildLiveShell();
-    if (!keepTry) state.liveTry = 0;
+    stopLiveRecovery();
     box.classList.add('open');
-    switchLive(i);
+    const order=all.slice(i).concat(all.slice(0,i));
+    const choices=order.map((channel,j)=>({key:'live:'+((i+j)%all.length),kind:'live',index:(i+j)%all.length,channel})).filter(x=>x.channel.url);
+    if(!choices.length)return;
+    const flow=RECOVERY.create({mode:'live',events:window,onMetric:x=>playbackMetric('live',x),
+      onStart:({token,line})=>{
+        if(state.liveRecovery!==flow||!box.classList.contains('open'))return;
+        renderLiveChannel(line.index,line.channel);playLive(line.channel.url,flow,token);
+      },
+      onAbandon:destroyLive,
+      onWait:({kind,delay})=>{
+        if(state.liveRecovery!==flow||!box.classList.contains('open'))return;
+        const text=kind==='same-channel'?'直播中断，将重试当前台':'暂时找不到可用直播，联网后会重试';
+        setLiveWaiting(text+'（'+Math.round(delay/1000)+' 秒）');
+      }
+    });
+    state.liveRecovery=flow;flow.choose(choices,choices[0],{manual:true});
     liveUi(true, true);
     syncLiveBars();
   }
@@ -2480,7 +2843,7 @@
     const land = window.innerWidth > window.innerHeight;
     // 直播和点播播放器共用一个开关：横屏把状态栏、导航栏全藏起来；
     // 点画面暂停时把栏放出来（用户要看时间/电量），继续播再藏回去
-    const want = land && (liveOpen || (playOpen && !(pv && pv.paused)));
+    const want = land && ((liveOpen&&!state.liveUserPaused) || (playOpen && !(pv && pv.paused)));
     const btn = $('#lpFs');
     if (btn) btn.innerHTML = land ? ICO_SHRINK : ICO_FULL;
     if (want === state.liveBars) return;
@@ -2489,34 +2852,23 @@
     if (n && n.setImmersive) { try { n.setImmersive(want ? 'on' : 'off'); } catch (e) { /* */ } }
   }
 
-  function switchLive(i) {
-    const all = liveAll();
-    const ch = all[i];
-    if (!ch) return;
+  function renderLiveChannel(i,ch) {
     state.liveCh = i;
     const n = $('#lpName');
     const m = $('#lpMeta');
     if (n) n.textContent = ch.name;
-    if (m) m.textContent = ch.group + ' · 直播';
+    if (m) m.textContent = ch.group + ' · 直连 · 双击暂停/播放';
     const pb = $('#lpPage');
     if (pb) pb.style.display = ch.page ? '' : 'none';
-    playLive(ch.url);
     renderLiveSheet();
   }
 
-  // 一个台连不上（报错或 10 秒还没出画面）就自动往后找，最多连着试 3 个
-  function liveFail() {
-    clearTimeout(state.liveTimer);
-    state.liveTimer = null;
-    state.liveTry = (state.liveTry || 0) + 1;
-    const next = stepStream(Number(state.liveCh), 1);
-    if (state.liveTry <= 3 && next >= 0) {
-      toast('这个台连不上，自动换下一个');
-      openLive(next, true);
-    } else {
-      const ch = liveAll()[state.liveCh];
-      toast(ch && ch.page ? '这个台连不上，可以点「官网」看' : '这个台连不上，换一个试试');
-    }
+  function setLiveWaiting(text){
+    const box=$('#lpWait');if(!box)return;
+    box.hidden=!text;$('span',box).textContent=text||'';
+  }
+  function stopLiveRecovery(){
+    const flow=state.liveRecovery;state.liveRecovery=null;flow?.close();
   }
 
   // 全屏键：竖屏 → 锁横屏，横屏 → 回竖屏；系统栏由 syncLiveBars 跟转屏结果自动收放
@@ -2530,52 +2882,56 @@
     liveUi(false);
   }
 
-  function playLive(url) {
-    const v = $('#lvVideo');
-    if (!v) return;
-    destroyLive();
-    clearTimeout(state.liveTimer);
-    state.liveTimer = setTimeout(() => {
-      const vv = $('#lvVideo');
-      if (vv && vv.readyState < 2) liveFail();
-    }, 10000);
-    if (!(window.Hls && window.Hls.isSupported())) {
-      v.src = url;
-      v.addEventListener('playing', () => { clearTimeout(state.liveTimer); }, { once: true });
-      v.play().catch(() => {});
-      return;
-    }
-    const hls = new window.Hls({ maxBufferLength: 12, liveSyncDurationCount: 3 });
-    state.liveHls = hls;
-    hls.on(window.Hls.Events.ERROR, (evt, data) => {
-      if (!data || !data.fatal) return;
-      hls.destroy();
-      state.liveHls = null;
-      liveFail();
+  function playLive(url,flow,token){
+    const old=$('#lvVideo');if(!old)return;
+    const v=old.cloneNode(false);old.replaceWith(v);syncLivePlayButton();
+    const current=()=>state.liveRecovery===flow&&flow.current(token)&&$('#lvVideo')===v;
+    setLiveWaiting('正在连接直播…');
+    const play=()=>{
+      if(!current())return;
+      v.play().catch(e=>{
+        if(current()&&e?.name==='NotAllowedError'){
+          flow.disarm(token);
+          state.liveGesture=()=>{state.liveGesture=null;flow.arm(token);play();};
+          setLiveWaiting('浏览器暂停了自动播放，请点重试');
+        }
+      });
+    };
+    v.addEventListener('play',()=>{if(current()){syncLivePlayButton();syncLiveBars();}});
+    v.addEventListener('pause',()=>{if(current()){syncLivePlayButton();syncLiveBars();}});
+    flow.arm(token);
+    observePlayback(v,current,event=>{
+      if(event==='playing'){flow.progressed(token);setLiveWaiting('');}
+      else if(event==='error')flow.fail(token,'fatal');
     });
-    hls.loadSource(url);
-    hls.attachMedia(v);
-    hls.on(window.Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); });
-    v.addEventListener('playing', () => { clearTimeout(state.liveTimer); state.liveTimer = null; }, { once: true });
+    if(!(window.Hls&&window.Hls.isSupported())){v.src=url;play();return;}
+    const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
+    state.liveHls=hls;
+    hls.on(window.Hls.Events.ERROR,(_,data)=>{if(current()&&data?.fatal)flow.fail(token,'fatal');});
+    hls.on(window.Hls.Events.MANIFEST_PARSED,play);
+    hls.loadSource(url);hls.attachMedia(v);
   }
 
-  function destroyLive() {
-    clearTimeout(state.liveTimer);
-    state.liveTimer = null;
-    if (state.liveHls) { try { state.liveHls.destroy(); } catch (e) { /* */ } state.liveHls = null; }
-    const v = $('#lvVideo');
-    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* */ } }
+  function destroyLive(){
+    state.liveGesture=null;
+    state.liveUserPaused=false;
+    state.liveCancelGesture?.();
+    clearLiveTapHint();
+    const hls=state.liveHls;state.liveHls=null;
+    if(hls){try{hls.destroy();}catch(_){}}
+    const v=$('#lvVideo');
+    if(v){try{v.pause();v.removeAttribute('src');v.load();}catch(_){}}
   }
 
   function closeLive() {
+    stopLiveRecovery();
     destroyLive();
+    setLiveWaiting('');
     clearTimeout(state.lpUiTimer);
-    state.liveTry = 0;
     state.liveCh = null;
     const sh = $('#lpSheet');
     if (sh) sh.classList.remove('on');
-    const ui = $('#lpUi');
-    if (ui) ui.classList.remove('on');
+    liveUi(false,false);
     const box = $('#liveplay');
     if (box) box.classList.remove('open');
     // 退出直播无条件还原：方向交回系统、系统栏回来
