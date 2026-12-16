@@ -20,6 +20,12 @@ CORS = {"Access-Control-Allow-Origin": d.ORIGIN}
 STAR = {"Access-Control-Allow-Origin": "*"}
 HLS = b"#EXTM3U\n#EXTINF:10,\nseg.ts\n#EXT-X-ENDLIST\n"
 MASTER = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000\nkid.m3u8"
+def partial(data, first=0, size=1024, total=None, cors=CORS):
+    payload = data[:size]
+    last = first + len(payload) - 1
+    return 206, {**cors, "Content-Range": "bytes %d-%d/%d" % (first, last, total or (last + 1))}, payload
+
+
 def encode(data):
     return json.dumps(data, ensure_ascii=False).encode()
 
@@ -157,8 +163,8 @@ class Playback(unittest.TestCase):
             MEDIA + "/b/v.m3u8": (200, CORS, HLS.replace(b"#EXTINF", (
                 b'#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXT-X-MAP:URI="init"\n#EXTINF'))),
             MEDIA + "/b/key": (200, CORS, b"k" * 16),
-            MEDIA + "/b/init": (200, STAR, b"header"),
-            MEDIA + "/b/seg.ts": (206, STAR, b"segment" * 3000),
+            MEDIA + "/b/init": partial(b"header", cors=STAR),
+            MEDIA + "/b/seg.ts": partial(b"segment" * 3000, total=21000, cors=STAR),
         }
 
     def test_redirect_relative_key_map_range(self):
@@ -181,15 +187,51 @@ class Playback(unittest.TestCase):
     def test_invalid_or_empty_responses(self):
         for part, code, data, cause in [("/b/key", 404, b"", "key:http_404"),
                                         ("/b/key", 200, b"x", "key:size"),
-                                        ("/b/init", 200, b"", "map:empty"),
-                                        ("/b/seg.ts", 200, b"", "segment:empty"),
-                                        ("/b/seg.ts", 200, b"<html>", "segment:empty"),
+                                        ("/b/init", 200, b"", "map:range_unproven"),
+                                        ("/b/seg.ts", 200, b"", "segment:range_unproven"),
+                                        ("/b/seg.ts", 200, b"<html>", "segment:range_unproven"),
                                         ("/a/main", 206, MASTER, "manifest:http_206"),
                                         ("/a/main", 200, b"#EXTM3U", "manifest:no_uri"),
                                         ("/a/main", 200, b"bogus", "manifest:format")]:
             w = Wire({**self.routes, MEDIA + part: (code, CORS, data)})
             with self.assertRaisesRegex(d.Reject, cause):
                 vod.verify_play(MEDIA, {MEDIA}, w)
+
+    def test_real_content_range_and_binary_required(self):
+        opaque_ok = ((71).to_bytes(1) + bytes(187)) * 3
+        for response in [(200, CORS, opaque_ok), (206, CORS, opaque_ok),
+                         (206, {**CORS, "Content-Range": "bytes 1-564/565"}, opaque_ok),
+                         (206, {**CORS, "Content-Range": "bytes 0-1023/2048"}, opaque_ok)]:
+            route = {MEDIA: (200, CORS, HLS), MEDIA + "/seg.ts": response}
+            with self.assertRaisesRegex(d.Reject, "segment:range_unproven"):
+                vod.verify_play(MEDIA, {MEDIA}, Wire(route))
+        route = {MEDIA: (200, CORS, HLS), MEDIA + "/seg.ts": partial(b"tampered payload")}
+        with self.assertRaisesRegex(d.Reject, "segment:media_prefix"):
+            vod.verify_play(MEDIA, {MEDIA}, Wire(route))
+        route[MEDIA + "/seg.ts"] = partial(opaque_ok)
+        vod.verify_play(MEDIA, {MEDIA}, Wire(route))
+
+    def test_variant_default_audio_is_checked_separately(self):
+        audio = b'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="default",DEFAULT=YES,URI="audio.m3u8"\n'
+        master = MASTER.replace(b"#EXT-X-STREAM-INF:BANDWIDTH=4000\n",
+                                audio + b'#EXT-X-STREAM-INF:BANDWIDTH=4000,AUDIO="a"\n')
+        video = partial((bytes([71]) + bytes(187)) * 3)
+        audio_fragment = b'\x00\x00\x00\x18styp'
+        route = {MEDIA: (200, STAR, master), MEDIA + "/kid.m3u8": (200, STAR, HLS),
+                 MEDIA + "/seg.ts": video,
+                 MEDIA + "/audio.m3u8": (200, CORS, HLS.replace(b"seg.ts", b"audio.m4s")),
+                 MEDIA + "/audio.m4s": partial(audio_fragment, cors={})}
+        with self.assertRaisesRegex(d.Reject, "audio_segment:cors"):
+            vod.verify_play(MEDIA, {MEDIA}, Wire(route))
+        route[MEDIA + "/audio.m4s"] = partial(audio_fragment)
+        vod.verify_play(MEDIA, {MEDIA}, Wire(route))
+
+    def test_sample_respects_explicit_hls_byte_ranges(self):
+        playlist = HLS.replace(b"seg.ts", b"#EXT-X-BYTERANGE:564@100\nseg.ts")
+        wire = Wire({MEDIA: (200, STAR, playlist), MEDIA + "/seg.ts": partial(
+            (bytes([71]) + bytes(187)) * 3, first=100, size=564, total=10000)})
+        vod.verify_play(MEDIA, {MEDIA}, wire)
+        self.assertEqual(wire.calls[-1][1]["Range"], "bytes=100-663")
 
     def test_loop_depth_and_media_origin(self):
         for uri in (b"/", b"https://unknown.example/m.m3u8", b"http://media.example/m.m3u8"):
@@ -198,7 +240,7 @@ class Playback(unittest.TestCase):
                 vod.verify_play(MEDIA + "/", {MEDIA}, w)
             self.assertEqual(len(w.calls), 1)
         w = Wire({MEDIA + "/" + str(i): (200, STAR, MASTER.replace(b"kid.m3u8", str(i + 1).encode()))
-                  for i in range(4)})
+                  for i in range(2)})
         with self.assertRaisesRegex(d.Reject, "manifest:depth"):
             vod.verify_play(MEDIA + "/0", {MEDIA}, w)
 
@@ -214,7 +256,7 @@ class Playback(unittest.TestCase):
                   MEDIA + "/bad.m3u8": (404, {}, b""),
                   MEDIA + "/also-bad.m3u8": (200, {}, HLS),
                   MEDIA + "/good.m3u8?q=x": (200, STAR, HLS),
-                  MEDIA + "/seg.ts": (200, CORS, b"ok")})
+                  MEDIA + "/seg.ts": partial((bytes([71]) + bytes(187)) * 3)})
         r = vod.check({"api": API}, {MEDIA}, w)
         self.assertTrue(r["play_ok"] and r["api_alive"])
         self.assertEqual(len(w.calls), 6)
@@ -306,7 +348,7 @@ class Integration(unittest.TestCase):
             base = {"channels": [first, official], "fail": {"CCTV-9": 5}}
             pool = {"live": [reviewed(second), reviewed(other)]}
             routes = {r["url"]: (200, STAR, HLS) for r in (first, second, other)}
-            routes[MEDIA + "/seg.ts"] = (206, CORS, b"sample")
+            routes[MEDIA + "/seg.ts"] = partial((bytes([71]) + bytes(187)) * 3)
             if failed:
                 routes[first["url"]] = (200, {}, HLS)
             live.update(base, pool, transport=Wire(routes))
@@ -335,7 +377,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(events, [("bury", a, "segment:cors")])
         self.assertFalse(base["channels"])
 
-    def test_builtin_hongniu_modu_are_measured_once_but_not_auto_promoted(self):
+    def test_builtin_hongniu_modu_need_manual_gate_to_measure_additions(self):
         ids = {sid: api for sid, _, api in vod.CANDIDATES}
         self.assertEqual(ids["hnzy"], "https://www.hongniuzy2.com")
         self.assertEqual(ids["mdzy"], "https://www.mdzyapi.com")
@@ -345,11 +387,13 @@ class Integration(unittest.TestCase):
         with patch.object(vod, "check", side_effect=self.success) as probe:
             doc1 = doc([active])
             _, results = vod.update(doc1, pool)
-        self.assertEqual(probe.call_count, len(vod.CANDIDATES))
-        self.assertEqual(len(results), len(vod.CANDIDATES))
+        self.assertEqual(probe.call_count, 1)
+        self.assertEqual(len(results), 1)
         self.assertEqual(doc1["sites"], [active])
-        self.assertEqual(pool["registry"][d.key("cms", ids["hnzy"])]["status"],
-                         "passed_awaiting_review")
+        self.assertEqual(pool["registry"][d.key("cms", ids["hnzy"])]["review"], "pending")
+        self.assertIsNone(pool["registry"][d.key("cms", ids["hnzy"])]["last_checked"])
+        self.assertEqual(pool["registry"][d.key("cms", ids["mdzy"])]["review"], "retained")
+        self.assertTrue(any(row["api"] == ids["hnzy"] for row in d.candidate_snapshot(pool)["cms"]))
         self.assertEqual(pool["registry"][d.key("cms", site(3)["api"])]["review"], "pending")
 
     def test_approved_precheck_does_not_drop_failed_or_promote(self):
@@ -373,6 +417,22 @@ class Integration(unittest.TestCase):
         self.assertEqual(events, [])
         self.assertTrue(results[d.key("live", site1["url"])][2]["inconclusive"])
         self.assertEqual(base["fail"], {"CCTV-9": 6, "CCTV-10": 6})
+
+    def test_one_range_inconclusive_does_not_count_as_source_failure(self):
+        first = channel(1)
+        base = {"channels": [first], "fail": {"CCTV-9": 6}}
+        route = {first["url"]: (200, STAR, HLS), MEDIA + "/seg.ts": (200, CORS, b"plain old server")}
+        events, results = live.update(base, {}, transport=Wire(route))
+        self.assertEqual(events, [])
+        self.assertEqual(base["fail"], {"CCTV-9": 6})
+        self.assertTrue(next(iter(results.values()))[2]["inconclusive"])
+
+    def test_snapshot_discards_unapproved_private_metadata_fields(self):
+        row = {"id": "demo", "name": "https://private.example/?token=excluded",
+               "api": API, "secret": "do-not-copy", "reviewed": False}
+        report = d.candidate_snapshot({"cms": [row]})
+        self.assertEqual(report["cms"], [{"id": "demo", "name": "待审核", "api": API}])
+        self.assertNotIn("do-not-copy", json.dumps(report))
 
     def test_unreviewed_inert_and_dry_no_writes(self):
         args = argparse_ns(self.path)

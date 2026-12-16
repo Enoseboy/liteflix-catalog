@@ -48,7 +48,7 @@ def update(doc, pool, *, transport=src.wire, batch=MAX_POOL):
                     pool["live"].append({**row, "reviewed": True})
             continue
         primary[name] = row
-    results = shared.schedule("live", list(primary.values()), pool, set(), batch,
+    results = shared.schedule("live", list(primary.values()), pool, batch,
                               REVIVE, probe, transport)
     alternatives, events = defaultdict(list), []
     for k, (row, source, result) in results.items():

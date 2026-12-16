@@ -201,8 +201,9 @@ def fetch(url, *, allowed, transport=wire, media=False, ranged=False,
     headers = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "zh-CN,zh;q=0.9"}
     if media:
         headers["Origin"] = ORIGIN
-    if ranged:
-        headers["Range"] = "bytes=0-1023"
+    window = (0, 1023) if ranged is True else ranged or None
+    if window:
+        headers["Range"] = "bytes=%d-%d" % window
     seen = set()
     for _ in range(5):
         root = origin(url)
@@ -214,7 +215,8 @@ def fetch(url, *, allowed, transport=wire, media=False, ranged=False,
             raise Reject("redirect_loop")
         seen.add(url)
         try:
-            status, h, data = transport(url, headers, 1024 if ranged else limit + 1, timeout)
+            read_limit = window[1] - window[0] + 1 if window else limit + 1
+            status, h, data = transport(url, headers, read_limit, timeout)
         except ssl.SSLError:
             raise Reject("tls") from None
         except socket.gaierror:
@@ -225,6 +227,8 @@ def fetch(url, *, allowed, transport=wire, media=False, ranged=False,
             raise Reject("network") from None
         h = {k.lower(): v for k, v in h.items()}
         redirect = status in (301, 302, 303, 307, 308)
+        if window and status == 416:
+            raise Reject("range_unproven")
         if not redirect and status not in ((200, 206) if ranged else (200,)):
             raise Reject("http_%s" % status)
         if media and h.get("access-control-allow-origin") not in ("*", ORIGIN):
@@ -234,7 +238,18 @@ def fetch(url, *, allowed, transport=wire, media=False, ranged=False,
                 raise Reject("redirect")
             url = join(url, h["location"])
             continue
-        if not ranged and len(data) > limit:
+        if window:
+            start, end = window
+            value = h.get("content-range", "")
+            span = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+|\*)", value)
+            if status != 206 or not span:
+                raise Reject("range_unproven")
+            begin, last = map(int, span.groups()[:2])
+            total = span[3]
+            if (begin != start or not begin <= last <= end or len(data) != last - begin + 1
+                    or (total != "*" and (int(total) <= last or last != min(end, int(total) - 1)))):
+                raise Reject("range_unproven")
+        elif len(data) > limit:
             raise Reject("oversize")
         return url, data
     raise Reject("redirect_limit")
@@ -283,7 +298,23 @@ def candidate_snapshot(pool):
             url = row.get(field)
             return (bool(norm_api(url)) and not access_params(url)
                     and (kind != "live" or not urlsplit(url).query))
-        snapshot[kind] = [r for r in pool.get(kind, []) if publishable(r)]
+        clean = []
+        for row in pool.get(kind, []):
+            if not publishable(row):
+                continue
+            entry = {field: norm_api(row[field]) if kind == "cms" else row[field]}
+            if "name" in row:
+                entry["name"] = safe_label(row["name"])
+            if kind == "live" and "group" in row:
+                entry["group"] = safe_label(row["group"])
+            if kind == "cms" and "id" in row:
+                ident = str(row["id"])
+                if re.fullmatch(r"[a-zA-Z0-9._-]{1,48}", ident):
+                    entry["id"] = ident
+            if row.get("reviewed") is True:
+                entry["reviewed"] = True
+            clean.append(entry)
+        snapshot[kind] = clean
     for rec in snapshot.get("registry", {}).values():
         url = rec.get("endpoint")
         if url and (not norm_api(url) or access_params(url) or urlsplit(url).query):

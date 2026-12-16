@@ -60,61 +60,119 @@ def media(url, stage, allowed, transport, *, ranged=False, limit=2**20):
         raise src.Reject(stage + ":" + str(exc)) from None
 
 
+def attrs(line):
+    return {m[1]: m[2].strip('"') for m in re.finditer(
+        r'(?:^|,)\s*([A-Z0-9-]+)=("[^"]*"|[^,]+)', line.partition(":")[2])}
+
+
+def byte_window(raw, stage):
+    if raw is None:
+        return True
+    span = re.fullmatch(r"([1-9][0-9]{0,9})@([0-9]{1,12})", raw)
+    if not span:
+        raise src.Reject(stage + ":range_unproven")
+    length, start = map(int, span.groups())
+    return start, start + min(length, 1024) - 1
+
+
+def sample_segment(data):
+    """Recognize clear media format prefixes, not decoding."""
+    return ((len(data) >= 377 and (data[0], data[188], data[376]) == (71, 71, 71))
+            or (len(data) >= 8 and data[4:8] in (b"ftyp", b"moof", b"styp", b"sidx")
+                and int.from_bytes(data[:4], "big") >= 8)
+            or data.startswith(b"ID3")
+            or (len(data) >= 7 and data[0] == 0xff and (data[1] & 0xf6) == 0xf0))
+
+
 def verify_play(url, allowed, transport=src.wire):
-    """Check one variant and its first segment, not decoding or sustained playback."""
+    """Check one variant + declared default audio, not decoding or sustained playback."""
     seen, refs = set(), set()
-    for _ in range(4):
-        if url in seen:
-            raise src.Reject("manifest:loop")
-        base, data = media(url, "manifest", allowed, transport)
+
+    def sample_reference(base, kind, a):
+        if not a.get("URI"):
+            raise src.Reject(kind + ":uri")
+        target = src.join(base, a["URI"])
+        ranged = byte_window(a.get("BYTERANGE"), kind) if kind == "map" else False
+        if (kind, target, ranged) in refs:
+            return
+        if len(refs) >= 12:
+            raise src.Reject("manifest:references")
+        _, payload = media(target, kind, allowed, transport, ranged=ranged, limit=16)
+        if kind == "key" and len(payload) != 16:
+            raise src.Reject("key:size")
+        refs.add((kind, target, ranged))
+
+    def playlist(requested, stage, top=False):
+        if requested in seen:
+            raise src.Reject(stage + ":loop")
+        base, data = media(requested, stage, allowed, transport)
         if base in seen:
-            raise src.Reject("manifest:loop")
-        seen.update((url, base))
+            raise src.Reject(stage + ":loop")
+        seen.update((requested, base))
         try:
             lines = [s.strip() for s in data.decode("utf-8-sig").splitlines() if s.strip()]
         except UnicodeError:
-            raise src.Reject("manifest:encoding") from None
+            raise src.Reject(stage + ":encoding") from None
         if not lines or lines[0] != "#EXTM3U":
-            raise src.Reject("manifest:format")
-        child = False
-        first = None
-        for line in lines[1:]:
-            if line.startswith("#EXT-X-STREAM-INF:"):
-                child = True
-            elif line.startswith(("#EXT-X-KEY:", "#EXT-X-SESSION-KEY:", "#EXT-X-MAP:")):
-                kind = "map" if line.startswith("#EXT-X-MAP:") else "key"
-                attrs = line.partition(":")[2]
-                if kind == "key":
-                    method = re.search(r"(?:^|,)\s*METHOD=([^,]+)", attrs)
-                    if method and method[1] == "NONE":
-                        continue
-                    if (not method or method[1] != "AES-128" or
-                            ("KEYFORMAT=" in attrs and 'KEYFORMAT="identity"' not in attrs)):
-                        raise src.Reject("key:unsupported")
-                match = re.search(r'(?:^|,)\s*URI="([^"]+)"', attrs)
-                if not match:
-                    raise src.Reject(kind + ":uri")
-                target = src.join(base, match[1])
-                if (kind, target) not in refs:
-                    if len(refs) >= 12:
-                        raise src.Reject("manifest:references")
-                    _, payload = media(target, kind, allowed, transport, ranged=kind == "map", limit=16)
-                    if kind == "key" and len(payload) != 16:
-                        raise src.Reject("key:size")
-                    refs.add((kind, target))
-            elif not line.startswith("#") and not first:
-                first = src.join(base, line)
-        if not first:
-            raise src.Reject("manifest:no_uri")
-        if child:
-            url = first
-            continue
-        if not any(line.startswith("#EXTINF:") for line in lines):
-            raise src.Reject("manifest:no_segment")
-        media(first, "segment", allowed, transport, ranged=True)
-        return
-    raise src.Reject("manifest:depth")
+            raise src.Reject(stage + ":format")
+        master = any(line.startswith("#EXT-X-STREAM-INF:") for line in lines)
+        if master and not top:
+            raise src.Reject(stage + ":depth")
+        variant, renditions, first = None, [], None
+        encrypted, valid_duration, pending_range = False, False, None
+        for i, line in enumerate(lines[1:], 1):
+            if line.startswith("#EXT-X-MEDIA:"):
+                renditions.append(attrs(line))
+            elif line.startswith("#EXT-X-STREAM-INF:") and variant is None:
+                if i + 1 < len(lines) and not lines[i + 1].startswith("#"):
+                    variant = src.join(base, lines[i + 1]), attrs(line)
+            elif line.startswith(("#EXT-X-KEY:", "#EXT-X-SESSION-KEY:")):
+                a = attrs(line)
+                if a.get("METHOD") == "NONE":
+                    encrypted = False
+                    continue
+                if a.get("METHOD") != "AES-128" or a.get("KEYFORMAT", "identity") != "identity":
+                    raise src.Reject("key:unsupported")
+                sample_reference(base, "key", a)
+                encrypted = True
+            elif line.startswith("#EXT-X-MAP:"):
+                sample_reference(base, "map", attrs(line))
+            elif line.startswith("#EXTINF:"):
+                try:
+                    duration = float(line.split(":", 1)[1].split(",", 1)[0])
+                    valid_duration = 0 < duration < float("inf")
+                except ValueError:
+                    valid_duration = False
+            elif line.startswith("#EXT-X-BYTERANGE:"):
+                pending_range = line.partition(":")[2]
+            elif not line.startswith("#") and not master:
+                if valid_duration and first is None:
+                    first = src.join(base, line), byte_window(pending_range, stage + "_segment"), encrypted
+                    break
+                valid_duration, pending_range = False, None
+        if master:
+            if variant is None:
+                raise src.Reject(stage + ":no_uri")
+            address, options = variant
+            audio_group = options.get("AUDIO")
+            audio = [a for a in renditions if a.get("TYPE") == "AUDIO" and a.get("GROUP-ID") == audio_group]
+            if audio_group and not audio:
+                raise src.Reject("audio:unlisted")
+            playlist(address, "manifest")
+            if audio:
+                selected = next((a for a in audio if a.get("DEFAULT") == "YES"), audio[0])
+                if selected.get("URI"):
+                    playlist(src.join(base, selected["URI"]), "audio")
+            return
+        if first is None:
+            raise src.Reject(stage + ":no_uri")
+        target, window, uses_key = first
+        label = "segment" if stage == "manifest" else "audio_segment"
+        _, fragment = media(target, label, allowed, transport, ranged=window)
+        if not uses_key and not sample_segment(fragment):
+            raise src.Reject(label + ":media_prefix")
 
+    playlist(url, "manifest", top=True)
 
 def norm(text):
     text = re.sub(r"第[一二三四五六七八九十\d]+季|season\s*\d+|[（(]\s*\d{4}\s*[)）]", "",
@@ -225,7 +283,7 @@ def candidates(pool):
     return builtin
 
 
-def schedule(kind, active, pool, builtin, batch, revive_count, probe, transport):
+def schedule(kind, active, pool, batch, revive_count, probe, transport):
     """Active + independent cold/pending budgets; discovery never grants approval."""
     field = "api" if kind == "cms" else "url"
     blocked, seen, jobs, pending, cold = Counter(), set(), [], [], []
@@ -253,12 +311,11 @@ def schedule(kind, active, pool, builtin, batch, revive_count, probe, transport)
             blocked["blocked_label"] += 1
             return
         rec = src.register(pool, kind, url, where, row.get("name"))
-        if where == "pool" and row.get("reviewed") is not True and k not in builtin:
+        if where == "pool" and row.get("reviewed") is not True:
             rec["review"] = "pending"
             blocked["awaiting_review"] += 1
             return
-        rec["review"] = ("retained" if where in ("active", "revive") else
-                         "reviewed" if row.get("reviewed") is True else "builtin_probe_only")
+        rec["review"] = "retained" if where in ("active", "revive") else "reviewed"
         target.append((k, row, where))
 
     for row in active:
@@ -284,7 +341,7 @@ def schedule(kind, active, pool, builtin, batch, revive_count, probe, transport)
             rec = registry[k]
             r["previous_check"] = rec["last_checked"]
             r["inconclusive"] = bool(re.search(r"(?:^|:)(?:access_params|http_(?:401|403|429|451)|"
-                                                r"unsupported|unsafe_ip|origin_denied)(?=$|:)", r["why"]))
+                                                r"unsupported|unsafe_ip|origin_denied|range_unproven)(?=$|:)", r["why"]))
             rec.update(last_checked=src.now(), latency_ms=r["latency_ms"],
                        status=("passed" if r["play_ok"] else "inconclusive"
                                if r["inconclusive"] else "failed"), reason=r["why"],
@@ -327,8 +384,9 @@ def persist(a, doc, pool, kind, events, measured):
 
 def update(doc, pool, *, builtin=True, transport=src.wire, batch=MAX_PENDING):
     sites, fail = doc["sites"], dict(doc.get("fail", {}))
-    builtins = candidates(pool) if builtin else set()
-    results = schedule("cms", sites, pool, builtins, batch, REVIVE, check, transport)
+    if builtin:
+        candidates(pool)
+    results = schedule("cms", sites, pool, batch, REVIVE, check, transport)
     keep, events = [], []
     for row in sites:
         sid = row["id"]

@@ -44,6 +44,7 @@
 - [ ] **合并前**：维护人复核授权范围和公开发布依据，再用隔离数据测核准的真实片库、CDN、红牛/魔都及历史站（无授权不探测）；核实活跃站保留策略及两组直播重名处理。不得把 51 个新增指纹记成 51 个可播源。
 - [ ] **另项**：真机长播与换源验证；仅人工核准后增补官网页；处理旧养源模块文件关闭告警。
 
+- [ ] **WP-A3 改造上线**：PR #7 未合并。先完成红牛授权测试样片的搜索、详情、HLS 和真机证据，魔都另核；再走单独候选审核和数据 PR，确认下一次计划任务。[独立验收](debug/2026-12-16-wp-a3-verification.md)
 - [x] **GitHub 每日测活保活（流水线已通，定时待观察）**
   - 已就位：`scripts/discover_sources.py`（找源+初筛）、`scripts/probe_sources.py`（点播）、`scripts/probe_live.py`（直播）、`scripts/nurture.py`（养源池），均在 `Enoseboy/liteflix-catalog`
   - `probe-lists.yml` 已建（用户 2026-12-14 00:32 网页提交）；手动 Run workflow 第 2 次成功，机器人生成 `chore: discover + probe` 提交

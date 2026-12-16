@@ -5,6 +5,11 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-16] LiteFlix 2.7.1 · WP-A3 门禁复核（未合并）
+- 改动：`scripts/discover_sources.py`、`scripts/probe_sources.py`、`scripts/probe_live.py`、`tests/test_source_pipeline.py`、`docs/PROGRESS.md`、`docs/TODO.md`、[实测及限制](debug/2026-12-16-wp-a3-verification.md)。未改线上 JSON、App 或 workflow。
+- 现有源测活继续，未审核新候选只登记不自动探测；分片 206 内容范围、默认音轨、显式字节范围和清流前缀独立检查。目录、首层清单、实际传输探测和真机播放分开记录。
+- 验证：Python 29/29，Node 28/28+内层 15/15，公开技术样片完成 200→200→206。现有 8 个目录与 64 条直播直连做元数据抽检。红牛/魔都仅目录 JSON 通，未完成核权或媒体验证，因此不合并。发现临时副本哈希未变，当前 11/12 上游同域 DNS 失败待复测。
+
 ### [2026-12-16] LiteFlix 2.7.1 · PR #7 二次验收（草稿，未合并）
 - 修改：三个找源/测活脚本、Python 回归与本进度。历史首次 dry-run 和 Android QA 报告保留；最新实网统计以 [PR #7 说明](https://github.com/Enoseboy/liteflix-catalog/pull/7) 为准。
 - 已移除默认空表拦截。现有清单、养源和内置候选走公开 HTTPS 测活；红牛、魔都按根地址去重；新发现项保留公开可审阅的名称、地址与来源，候选行须由维护人标记 `reviewed: true` 且 HLS 通过，才可能进入正式清单。未获核准的内置候选即使通过也不自动晋升。
