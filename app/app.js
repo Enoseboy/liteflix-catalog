@@ -1229,13 +1229,19 @@
 
   SUBS.init();
 
-  // 自己的播放条：播放/暂停 + 进度 + 时间 + 全屏；点画面任意位置也能暂停/继续
+  // 自有播放器：单点只切控件，双点切暂停/播放；滑动和独立按钮不参与点按判定。
   function mountControls(wrap, v) {
+    const top = document.createElement('div');
+    top.className = 'dp-top';
+    top.innerHTML = `<button class="icon-back" type="button" aria-label="返回播放器上一页">${ICON.back}</button>
+      <span class="dp-title"></span>`;
+    $('.dp-title', top).textContent = state.m?.name || '离线播放';
+    wrap.appendChild(top);
     const bar = document.createElement('div');
     bar.className = 'dp-bar';
     bar.innerHTML = `<button class="dp-pp" type="button" aria-label="播放/暂停">${ICON.play}</button>
       <span class="dp-t dp-cur">0:00</span>
-      <div class="dp-track" role="slider" aria-label="播放进度">
+      <div class="dp-track" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
         <div class="dp-buf"></div><div class="dp-played"></div><div class="dp-knob"></div>
       </div>
       <span class="dp-t dp-dur">--:--</span>
@@ -1258,6 +1264,11 @@
     const hud = document.createElement('div');
     hud.className = 'dp-hud';
     wrap.appendChild(hud);
+    const prompt = document.createElement('div');
+    prompt.className = 'dp-tap-prompt';
+    prompt.hidden = true;
+    prompt.setAttribute('role', 'status');
+    wrap.appendChild(prompt);
 
     const pp = $('.dp-pp', bar);
     const track = $('.dp-track', bar);
@@ -1266,9 +1277,75 @@
     const knob = $('.dp-knob', bar);
     const cur = $('.dp-cur', bar);
     const dur = $('.dp-dur', bar);
-    let spinTimer = null;
+    const HOT_TARGETS = '.dp-top,.dp-bar,.dp-kick,.dp-sheet,button,input,textarea,select,a,[contenteditable]';
+    const DOUBLE_GAP_MS = 280;
+    const DOUBLE_RADIUS = 26;
+    const CHROME_IDLE_MS = 3200;
+    let spinTimer = null, chromeTimer = null, hintTimer = null, tapTimer = null;
+    let disposed = false, visible = false, scrub = null, press = null;
+    let pendingTap = null;
+    const rem = [];
+    function listen(element, name, handler, opts) {
+      element.addEventListener(name, handler, opts);
+      rem.push(() => element.removeEventListener(name, handler, opts));
+    }
+    function setChrome(next) {
+      visible = next;
+      wrap.classList.toggle('dp-chrome-visible', next);
+      for (const el of [top,bar]) {
+        el.inert = !next;
+        el.setAttribute('aria-hidden', String(!next));
+      }
+    }
+    function idle() {
+      clearTimeout(chromeTimer);
+      chromeTimer = null;
+      if (disposed || v.paused || v.ended || !visible || scrub || press ||
+          $('.dp-sheet.on',wrap) || document.activeElement?.matches?.('.dp-top :focus-visible,.dp-bar :focus-visible')) return;
+      chromeTimer = setTimeout(() => { if (!disposed && !v.paused && !$('.dp-sheet.on',wrap)) setChrome(false); }, CHROME_IDLE_MS);
+    }
+    function reveal() { setChrome(true); idle(); }
+    function hint(message) {
+      clearTimeout(hintTimer);
+      prompt.textContent = message;
+      prompt.hidden = false;
+      hintTimer = setTimeout(() => { prompt.hidden = true; prompt.textContent = ''; }, 900);
+    }
+    function cancelTap() {
+      clearTimeout(tapTimer);
+      tapTimer = null;
+      pendingTap = null;
+    }
+    function togglePlayback() {
+      cancelTap();
+      reveal();
+      if (!v.paused) { v.pause(); hint('已暂停'); }
+      else {
+        v.play().then(() => { if (!disposed && !v.paused) hint('继续播放'); })
+          .catch(() => { if (!disposed) reveal(); });
+      }
+    }
+    function singleTap() {
+      cancelTap();
+      if (disposed) return;
+      setChrome(!visible);
+      idle();
+    }
+    function surfaceTap(e) {
+      const earlier = pendingTap;
+      if (earlier && earlier.type === e.pointerType &&
+          performance.now() - earlier.at <= DOUBLE_GAP_MS &&
+          Math.hypot(e.clientX - earlier.x, e.clientY - earlier.y) <= DOUBLE_RADIUS) {
+        cancelTap();
+        togglePlayback();
+        return;
+      }
+      if (earlier) singleTap();
+      pendingTap = {type:e.pointerType, x:e.clientX, y:e.clientY, at:performance.now()};
+      tapTimer = setTimeout(singleTap, DOUBLE_GAP_MS);
+    }
 
-    const durOf = () => Number(v.duration) || 0;
+    const durOf = () => Number.isFinite(v.duration) ? Math.max(0,v.duration) : 0;
     // 已缓存到哪：取覆盖当前播放位置的那一段的结尾
     const bufEnd = () => {
       try {
@@ -1289,6 +1366,9 @@
       buf.style.width = ((d ? Math.min(1, bufEnd() / d) : 0) * 100) + '%';
       cur.textContent = fmtT(v.currentTime);
       dur.textContent = d ? fmtT(d) : '--:--';
+      track.setAttribute('aria-valuemax', String(Math.round(d)));
+      track.setAttribute('aria-valuenow', String(Math.round(d ? Math.min(d,v.currentTime) : 0)));
+      track.setAttribute('aria-valuetext', fmtT(v.currentTime));
     };
 
     const showSpin = () => {
@@ -1303,6 +1383,7 @@
 
     const syncPP = () => {
       pp.innerHTML = v.paused ? ICON.play : ICO_PAUSE;
+      pp.setAttribute('aria-label', v.paused ? '播放' : '暂停');
       const msg = $('#pMsg');
       if (msg && document.body.contains(v)) msg.textContent = v.paused
         ? msg.textContent.replace('播放中', '已暂停')
@@ -1317,31 +1398,34 @@
       if (d) v.currentTime = ratio * d;
       return ratio;
     };
-    let scrub = false;
-    track.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
-      scrub = true;
-      try { track.setPointerCapture(e.pointerId); } catch (err) { /* */ }
-      seekAt(e.clientX);
-      paint();
-      e.stopPropagation();
+    listen(track,'pointerdown',(e) => {
+      if (e.isPrimary === false || e.button !== 0) return;
+      cancelTap();
+      scrub = {id:e.pointerId};
+      reveal();
+      try { track.setPointerCapture(e.pointerId); } catch (_) { /* non-native test pointer */ }
+      seekAt(e.clientX); paint(); e.stopPropagation();
     });
-    track.addEventListener('pointermove', (e) => {
-      if (!scrub) return;
-      seekAt(e.clientX);
-      paint();
-      e.stopPropagation();
+    listen(track,'pointermove',(e) => {
+      if (scrub?.id !== e.pointerId) return;
+      seekAt(e.clientX); paint(); e.stopPropagation();
     });
-    const endScrub = (e) => {
-      if (!scrub) return;
-      scrub = false;
-      seekAt(e.clientX);
-      paint();
-    };
-    track.addEventListener('pointerup', endScrub);
-    track.addEventListener('pointercancel', () => { scrub = false; });
+    function endScrub(e) {
+      if (scrub?.id !== e.pointerId) return;
+      scrub = null;
+      if (e.type === 'pointerup') { seekAt(e.clientX); paint(); }
+      idle();
+    }
+    for (const name of ['pointerup','pointercancel','lostpointercapture']) listen(track,name,endScrub);
+    listen(track,'keydown',(e) => {
+      const d = durOf();
+      if (!d || !['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+      e.preventDefault(); cancelTap(); reveal();
+      const at = e.key === 'Home' ? 0 : e.key === 'End' ? d : v.currentTime + (e.key === 'ArrowLeft' ? -5 : 5);
+      v.currentTime = Math.min(d,Math.max(0,at)); paint();
+    });
 
-    // 画面手势：左右滑=快进快退，竖着滑左半屏=亮度、右半屏=音量，轻点=暂停/继续
+    // 横滑调进度，竖滑分左右控制亮度/音量。只识别一个主触点，不监听兼容鼠标 click/dblclick。
     const nat = window.LiteFlixNative;
     const volNow = () => {
       if (nat && nat.getVolume) { try { const n = nat.getVolume(); if (n >= 0) return n; } catch (e) { /* 老壳子 */ } }
@@ -1362,25 +1446,29 @@
       if (nat && nat.setBrightness) { try { nat.setBrightness(p); } catch (e) { /* */ } }
       return p;
     };
-    let sw = null;
-    wrap.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.dp-bar') || e.target.closest('.dp-kick')) return;
-      if (e.target.closest('.dp-sheet')) return;      // 面板上的操作不算手势
-      if (e.button !== undefined && e.button !== 0) return;
-      sw = {
-        x: e.clientX, y: e.clientY, axis: '',
-        side: e.clientX < wrap.clientWidth / 2 ? 'l' : 'r',
-        t0: Number(v.currentTime) || 0, to: 0,
-        vol0: volNow(), vol: volNow(),
-        br0: brNow(), br: brNow()
+    listen(wrap,'pointerdown',(e) => {
+      if (e.isPrimary === false) { cancelTap(); press = null; hud.classList.remove('on'); return; }
+      if (e.target.closest(HOT_TARGETS)) { cancelTap(); return; }
+      if (e.button !== 0) return;
+      clearTimeout(chromeTimer);
+      const rect = wrap.getBoundingClientRect();
+      const volume = volNow(), bright = brNow();
+      press = {
+        id:e.pointerId, x:e.clientX, y:e.clientY, axis:'', at:performance.now(), to:null,
+        sheet:!!$('.dp-sheet.on',wrap),
+        side:e.clientX - rect.left < rect.width / 2 ? 'l' : 'r',
+        t0:Number(v.currentTime) || 0, vol0:volume, vol:volume, br0:bright, br:bright
       };
-    });
-    wrap.addEventListener('pointermove', (e) => {
-      if (!sw) return;
+      try { wrap.setPointerCapture(e.pointerId); } catch (_) { /* non-native test pointer */ }
+    },true);
+    listen(wrap,'pointermove',(e) => {
+      const sw = press;
+      if (sw?.id !== e.pointerId || sw.sheet) return;
       const dx = e.clientX - sw.x;
       const dy = e.clientY - sw.y;
       if (!sw.axis) {
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        cancelTap();
         sw.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
       }
       const w = Math.max(320, wrap.clientWidth);
@@ -1406,46 +1494,50 @@
         hud.classList.add('on');
       }
     });
-    const endSwipe = () => {
-      if (!sw) return;
-      const axis = sw.axis;
-      const to = sw.to;
-      sw = null;
+    function endSwipe(e) {
+      const sw = press;
+      if (sw?.id !== e.pointerId) return;
+      press = null;
       hud.classList.remove('on');
-      if (axis === 'x') {
-        if (Number.isFinite(to) && to > 0) v.currentTime = to;
-      } else if (!axis) {
-        // 有面板开着时，点画面只收面板，不顺手暂停（用户 2026-12-14 提）
-        if ($('.dp-sheet.on', wrap)) { closeSheets(wrap); sw = null; hud.classList.remove('on'); return; }
-        if (v.paused) v.play().catch(() => {}); else v.pause();
-      }
+      const brief = e.type === 'pointerup' && !sw.axis && performance.now() - sw.at < 500 &&
+        Math.abs(e.clientX-sw.x) < 12 && Math.abs(e.clientY-sw.y) < 12;
+      if (e.type === 'pointerup' && sw.axis === 'x' && Number.isFinite(sw.to)) v.currentTime = sw.to;
+      if (brief && sw.sheet) { cancelTap(); closeSheets(wrap); reveal(); }
+      else if (brief) surfaceTap(e);
+      else { cancelTap(); idle(); }
       paint();
+    }
+    for (const name of ['pointerup','pointercancel','lostpointercapture']) listen(wrap,name,endSwipe);
+
+    listen(pp,'click',(e) => { e.stopPropagation(); togglePlayback(); });
+    listen($('.dp-fs',bar),'click',(e) => { e.stopPropagation(); cancelTap(); toggleLandscape(); reveal(); });
+    listen($('button',top),'click',(e) => { e.stopPropagation(); closePlayer(); });
+    listen(wrap,'focusin',(e) => { if (e.target.closest('.dp-top,.dp-bar,.dp-sheet')) reveal(); });
+    listen(wrap,'focusout',idle);
+
+    listen(v,'play',() => { syncPP(); reveal(); });
+    listen(v,'pause',() => { hideSpin(); syncPP(); reveal(); syncLiveBars(); });
+    listen(v,'playing',() => { hideSpin(); syncPP(); idle(); syncLiveBars(); });
+    listen(v,'canplay',hideSpin);
+    listen(v,'waiting',showSpin);
+    listen(v,'stalled',showSpin);
+    listen(v,'seeking',showSpin);
+    listen(v,'seeked',() => { paint(); if (v.readyState >= 3) hideSpin(); });
+    listen(v,'timeupdate',() => { paint(); if (v.readyState >= 3) hideSpin(); });
+    for (const name of ['progress','loadedmetadata','durationchange']) listen(v,name,paint);
+    listen(v,'ended',() => { syncPP(); reveal(); });
+    setChrome(true);
+    syncPP(); paint(); idle();
+    return () => {
+      disposed = true;
+      cancelTap();
+      clearTimeout(chromeTimer);
+      clearTimeout(hintTimer);
+      hideSpin();
+      if (bxR) bxR.onclick = null;
+      if (bxS) bxS.onclick = null;
+      rem.forEach((remove) => remove());
     };
-    wrap.addEventListener('pointerup', endSwipe);
-    wrap.addEventListener('pointercancel', () => { sw = null; hud.classList.remove('on'); });
-
-    pp.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (v.paused) v.play().catch(() => {}); else v.pause();
-    });
-    $('.dp-fs', bar).addEventListener('click', (e) => { e.stopPropagation(); toggleLandscape(); });
-
-    v.addEventListener('play', syncPP);
-    v.addEventListener('pause', syncPP);
-    v.addEventListener('playing', () => { hideSpin(); syncPP(); syncLiveBars(); });
-    v.addEventListener('pause', () => syncLiveBars());
-    v.addEventListener('canplay', hideSpin);
-    v.addEventListener('waiting', showSpin);
-    v.addEventListener('stalled', showSpin);
-    v.addEventListener('seeking', showSpin);
-    v.addEventListener('seeked', () => { paint(); if (v.readyState >= 3) hideSpin(); });
-    v.addEventListener('timeupdate', () => { paint(); if (v.readyState >= 3) hideSpin(); });
-    v.addEventListener('progress', paint);
-    v.addEventListener('loadedmetadata', paint);
-    v.addEventListener('durationchange', paint);
-    v.addEventListener('ended', syncPP);
-    syncPP();
-    paint();
   }
 
   function playbackMetric(event, fields) {
@@ -1575,7 +1667,7 @@
     stage.appendChild(wrap);
     // 播放器可能在页面下方，先把它滚到视野中间，否则手势和画面都在屏幕外
     try { stage.scrollIntoView({ block: 'center' }); } catch (e) { /* */ }
-    mountControls(wrap, v);
+    const disposeControls = mountControls(wrap, v);
 
     renderSrcChips();
     const who = res.site.name + ' · ' + String(res.label || 'm3u8');
@@ -1699,6 +1791,7 @@
     });
     state.mountCleanup = () => {
       active = false;
+      disposeControls?.();
       if (frameRequest !== undefined) v.cancelVideoFrameCallback?.(frameRequest);
       endStall();
       if (stalls > 0) playbackMetric('vod-buffering', {count:stalls,totalMs:stallAcc});
@@ -1949,7 +2042,7 @@
     $('#player').classList.add('open');
     const v = $('#pVideo');
     v.controls = false;
-    mountControls($('#pWrap'), v);
+    state.mountCleanup = mountControls($('#pWrap'), v);
     const url = 'https://offline.liteflix.local/' + encodeURIComponent(it.id) + '/index.m3u8';
     const current = () => $('#pVideo') === v;
     observePlayback(v, current, (event) => {
