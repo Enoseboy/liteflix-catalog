@@ -5,6 +5,10 @@
 
 > 想到的、定下的、推迟的都记这里，做完划掉或删掉。上位规则见 `AGENTS.md`，交接日志见 `PROGRESS.md`。
 
+## 当前验收门槛
+
+- [ ] WP-A2 弱网恢复：已在 A1 隔离 QA 源码上做本地预集成与浏览器实播。等手机 A1 上线后，以新的 main 重新建分支，完成 Android WebView 真机验收、独立回归及发布核对。[证据](debug/2026-12-16-a2-recovery-preintegration.md)
+
 ## 定了，等条件
 
 - [ ] **HTTPS 反代 / 聚合源（路线一：Cloudflare Workers 或国内反代）**（用户 2026-12-13 定，暂缓，等有时间再啃）

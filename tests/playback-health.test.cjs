@@ -68,6 +68,7 @@ function setup() {
       querySelector: s => s === '#pQ .on' ? { dataset:{ l:'-1' } } : nodes.get(s.slice(1)),
       querySelectorAll: () => []
     },
+    addEventListener: noop, removeEventListener: noop,
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
     clearTimeout(fn) { timers.delete(fn); }, clearInterval: noop
   };
@@ -75,6 +76,7 @@ function setup() {
   vm.createContext(sb);
   vm.runInContext(read('health.js'), sb);
   vm.runInContext(read('playback-resume.js'), sb);
+  vm.runInContext(read('playback-recovery.js'), sb);
   const marker = '  function boot() {';
   const hooks = '  mountControls = () => {}; global.api = { state, chipState, webDot, onClick, mountDirect, loadLine, switchDirect, closePlayer, openOfflinePlayer };';
   vm.runInContext(read('app.js').replace(marker, hooks + '\n' + marker), sb);

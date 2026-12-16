@@ -111,7 +111,7 @@ $man = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'AndroidManifest.xml')
 $man = [regex]::Replace($man, 'android:versionCode="[^"]*"', ('android:versionCode="' + $VersionCode + '"'))
 $man = [regex]::Replace($man, 'android:versionName="[^"]*"', ('android:versionName="' + $Version + '"'))
 [IO.File]::WriteAllText($manifest, $man, (New-Object System.Text.UTF8Encoding($false)))
-$webFiles = @('index.html','icon.svg','manifest.webmanifest','sw.js','catalog-data.js','library.js','store.js','remote.js','app.js','playback-resume.js','settings.js','source-lines.js','health.js','mac-source.js','live.js','hls.min.js','qa.html','qa.mp4')
+$webFiles = @('index.html','icon.svg','manifest.webmanifest','sw.js','catalog-data.js','library.js','store.js','remote.js','app.js','playback-resume.js','playback-recovery.js','settings.js','source-lines.js','health.js','mac-source.js','live.js','hls.min.js','qa.html','qa.mp4')
 foreach ($f in $webFiles) { $src = Join-Path $project $f; if (Test-Path $src) { Copy-Item $src $assets -Force } else { Write-Host "skip (missing): $f" } }
 & "$tools\aapt.exe" package -f -M $manifest -S "$root\res" -A $assets -I $jar -F "$work\resources.apk"
 if ($LASTEXITCODE -ne 0) { throw 'aapt failed' }

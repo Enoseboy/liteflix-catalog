@@ -241,7 +241,7 @@
     const episode = (opts && opts.episode) || 1;
     const cacheKey = media.key + '|' + season + '|' + episode;
     const cached = memCache.get(cacheKey);
-    if (cached && now() - cached.at < TTL) return cached.value;
+    if (cached && !opts?.fresh && now() - cached.at < TTL) return cached.value;
 
     const attempts = SITES.map((site) =>
       findOnSite(site, media, FANOUT_TIMEOUT).then((hit) => {

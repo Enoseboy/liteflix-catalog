@@ -5,6 +5,11 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-16] LiteFlix WP-A2 · 弱网恢复本地预集成（未发版）
+- 基线 `bc459e7`（2.7.2-A1 QA 源码），非正式版本。修改 `app/app.js`、`app/playback-recovery.js`、`app/mac-source.js`、脚本资产清单和测试。
+- 断网保留播放器，起播卡住最多自动换两条，WebView online 或低频重试唤醒；直播同台 2/5/10 秒退避再试备台。未增加权限、网络类型限制或变更清单。
+- Node 68/68＋内部 15/15。整壳 Chromium A1 回归、A2 合成 HLS 模拟断网/续播、启动上限及直播滑动清单通过。真机和正式发版仍未测；待 A1 上线后在届时的 main 上重放并验收。[本地预验收](debug/2026-12-16-a2-recovery-preintegration.md)
+
 ### [2026-12-16] LiteFlix 2.7.2 候选 · WP-A1 整合（未发版）
 - 基线 [6678fa3](https://github.com/Enoseboy/liteflix-catalog/commit/6678fa3)，隔离分支 feat/player-experience-v272。改动：app.js、health.js、index、CMS、续播模块、SW、Android 构建资产、两套 Node 测试及三个调试夹具。
 - 一次集成 #3/#4/#8：暗色加载/44px 按钮、真实起播状态、用户手选优先、旧回调失效和同集检查点。无网络类型限制/新增权限，无生产数据、版本或工作流变更。
