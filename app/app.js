@@ -12,6 +12,7 @@
   const H = global.LiteFlixHealth;
   const REMOTE = global.LiteFlixRemote;
   const MAC = global.LiteFlixMac;
+  const RESUME = global.LiteFlixResume;
   const APP_VER = (function () {
     const nb = global.LiteFlixNative;
     try { if (nb && typeof nb.appVersion === 'function') return String(nb.appVersion()); } catch (e) { /* */ }
@@ -49,6 +50,12 @@
     dlTimer: null,
     dlId: null,
     directPending: false,
+    directRequest: 0,
+    selecting: 0,
+    directFailed: false,
+    mountCleanup: null,
+    resume: null,
+    resumeCarry: null,
     directTimer: null,
     webPicked: false,
     online: [],
@@ -571,6 +578,9 @@
     const hasWeb = lines.length > 0;
     state.lineId = line ? line.id : null;
 
+    claimDirect();
+    destroyDirect();  // before replacing DOM; removes the old listener/timer owners
+    state.resumeCarry = null;
     $('#player').innerHTML = `
       <div class="p-head">
         <button class="icon-back" data-act="closePlayer">${ICON.back}</button>
@@ -638,7 +648,28 @@
     if (act) { act.textContent = actLabel || '换线路'; act.dataset.act = actName || 'nextline'; }
   }
 
+  function claimDirect() {
+    clearTimeout(state.directTimer);
+    state.directPending = false;
+    state.selecting = 0;
+    return ++state.directRequest;
+  }
+
+  function ownsDirect(request, m, ctx) {
+    return request === state.directRequest && state.m === m && state.season === ctx.season &&
+      state.episode === ctx.episode && $('#player').classList.contains('open');
+  }
+
+  function lastDirectPoint(m, ctx) {
+    const point = state.resume?.checkpoint() || state.resumeCarry;
+    return point?.identity.scope === RESUME.scope(m, ctx) ? point : null;
+  }
+
   function destroyDirect() {
+    if (state.mountCleanup) state.mountCleanup();
+    state.mountCleanup = null;
+    state.resume = null;
+    state.directFailed = false;
     if (state.hls) { try { state.hls.destroy(); } catch (e) { /* */ } state.hls = null; }
     const v = $('#pVideo');
     if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* */ } v.remove(); }
@@ -650,6 +681,7 @@
   function hideFrame() {
     const f = $('#pframe');
     if (!f) return;
+    f.onload = null;
     f.src = 'about:blank';
     f.classList.add('hide');
   }
@@ -681,6 +713,8 @@
   }
 
   async function startDirect(m, ctx, lines) {
+    const request = claimDirect();
+    const point = lastDirectPoint(m, ctx);
     state.directPending = true;
     renderSrcChips();
     const web = lines && lines.length;
@@ -689,16 +723,17 @@
     clearTimeout(state.directTimer);
     // 直连解析最多等 3 秒，超时先用网页线路顶上，谁先出来先用谁
     state.directTimer = setTimeout(() => {
-      if (!state.directPending || state.direct || state.loaded) return;
-      if (state.m !== m) return;
+      if (!ownsDirect(request, m, ctx) || !state.directPending || state.direct || state.loaded) return;
       const line = H.firstUsable(lines, m, ctx) || lines[0];
-      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line); }
+      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line, true); }
     }, 3000);
     try {
       let res = null;
       if (state.directSite) res = await MAC.resolveOn(state.directSite, m, ctx).catch(() => null);
+      if (!ownsDirect(request, m, ctx)) return;
       if (!res) {
         const all = await MAC.resolve(m, ctx);
+        if (!ownsDirect(request, m, ctx)) return;
         if (all) { state.directAll = all.all.slice(); res = all.primary; }
       }
       state.directPending = false;
@@ -709,11 +744,11 @@
       if (state.direct) return;
       renderSrcChips();
       if (state.webPicked) { toast('有直连片源，点「' + res.site.name + '」换成自有播放器'); return; }
-      mountDirect(m, res, ctx);
+      mountDirect(m, res, ctx, point);
     } catch (e) {
+      if (!ownsDirect(request, m, ctx)) return;
       state.directPending = false;
       clearTimeout(state.directTimer);
-      if (state.m !== m) return;
       MAC.SITES.forEach((s) => { state.directTried[s.id] = true; });
       state.direct = null;
       renderSrcChips();
@@ -1240,7 +1275,7 @@
     const syncPP = () => {
       pp.innerHTML = v.paused ? ICON.play : ICO_PAUSE;
       const msg = $('#pMsg');
-      if (msg) msg.textContent = v.paused
+      if (msg && document.body.contains(v)) msg.textContent = v.paused
         ? msg.textContent.replace('播放中', '已暂停')
         : msg.textContent.replace('已暂停', '播放中');
     };
@@ -1384,12 +1419,14 @@
     paint();
   }
 
-  function mountDirect(m, res, ctx, seekTo) {
-    state.direct = res;
-    state.directSite = res.site.id;
+  function mountDirect(m, res, ctx, point) {
+    claimDirect();
     clearTimeout(state.playTimer);
     hideFrame();
     destroyDirect();
+    state.resumeCarry = null;
+    state.direct = res;
+    state.directSite = res.site.id;
 
     const stage = $('#pStage');
     if (!stage) return;
@@ -1401,7 +1438,8 @@
     v.className = 'dp-video';
     v.playsInline = true;
     v.controls = false;
-    v.autoplay = true;
+    const identity = RESUME.variant(m, ctx, res);
+    v.autoplay = !RESUME.compatible(point?.identity, identity);
     v.preload = 'auto';
     v.setAttribute('aria-label', '直连播放器');
     wrap.appendChild(v);
@@ -1414,32 +1452,56 @@
     const who = res.site.name + ' · ' + String(res.label || 'm3u8');
     setStatus('', '直连 ' + who + ' 加载中…', '缓存本集', 'saveOffline');
 
-    const ok = () => {
-      setStatus('ok', '直连 ' + who + ' 播放中（自有播放器）', '缓存本集', 'saveOffline');
-      const p = $('#pQ');
-      if (p) p.classList.remove('hide');
-    };
+    let active = true;
+    const current = () => active && state.direct === res && $('#pVideo') === v &&
+      state.m === m && state.season === ctx.season && state.episode === ctx.episode;
+    const session = RESUME.bind(v, identity, point, {
+      current,
+      onClear: () => { state.resumeCarry = null; },
+      onSettled: (reason) => {
+        if (reason === 'duration' || reason === 'live' || reason === 'timeout') {
+          toast('这条线路不能安全续播，从当前线路开头播放');
+        }
+        nudge();
+      },
+      onConfirmed: () => {
+        removeOverlay();
+        setStatus('ok', '直连 ' + who + ' 播放中（自有播放器）', '缓存本集', 'saveOffline');
+        $('#pQ')?.classList.remove('hide');
+      }
+    });
+    state.resume = session;
+    if (session.initial === 'identity') toast('这条线路的影片版本或分集无法确认，不继承进度');
 
-    // 有些机器/切源后会拦住自动播放，给一个点一下就能起的遮罩，别让画面干停着
+    // Keep automatic playback closed until the replacement metadata and seek have settled.
     let overlay = null;
+    let inPlay = false;
     const removeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } };
     const showOverlay = () => {
-      if (overlay || !document.body.contains(v)) return;
+      if (overlay || !current() || !v.paused) return;
       overlay = document.createElement('button');
       overlay.className = 'dp-kick';
       overlay.type = 'button';
-      overlay.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>点一下开始播放</span>';
-      overlay.onclick = () => { removeOverlay(); v.play().catch(() => {}); };
+      overlay.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg><span>点一下开始播放</span>';
+      overlay.onclick = nudge;
       wrap.appendChild(overlay);
       setStatus('', '直连 ' + who + '：点一下画面中间的播放键', '缓存本集', 'saveOffline');
     };
     const nudge = () => {
-      if (!document.body.contains(v) || !v.paused) return;
-      v.play().then(removeOverlay).catch(showOverlay);
+      if (!session.allowsPlay() || !v.paused || inPlay || state.directFailed) return;
+      inPlay = true;
+      v.play().then(() => { if (current()) removeOverlay(); }).catch((e) => {
+        if (e?.name === 'NotAllowedError') showOverlay();
+      }).finally(() => { inPlay = false; });
     };
     v.addEventListener('loadeddata', nudge);
-    v.addEventListener('playing', () => { removeOverlay(); ok(); });
-    setTimeout(() => { if (v.paused) nudge(); }, 2500);
+    const playTimer = setTimeout(nudge, 2500);
+    let recovered = false;
+    const failed = () => {
+      if (!current() || state.directFailed) return;
+      state.directFailed = true;
+      if (!state.selecting) nextDirect(m, res, ctx);
+    };
 
     // 缓冲监测：短时间反复缓冲，或一次缓冲超 8 秒，就自动换一家更稳的源
     const bornAt = Date.now();
@@ -1449,14 +1511,14 @@
     let stallTimer = null;
     let swFired = false;
     const swOnce = () => {
-      if (swFired) return;
-      if (!state.m || state.m.key !== m.key) return;
-      // 片子还没真正播起来就别换（起播慢交给 hls 报错走 nextDirect），否则会拿 0 秒进度去换源
-      if (v.currentTime < 8) return;
+      if (swFired || !current() || state.selecting || v.paused || v.seeking) return;
+      const pos = session.checkpoint();
+      if (!pos || pos.at < 8) return;
       swFired = true;
-      stallSwitch(m, res, ctx, Number(v.currentTime) || 0);
+      stallSwitch(m, res, ctx);
     };
     const beginStall = () => {
+      if (!current() || !session.allowsPlay() || v.paused || v.seeking) return;
       if (!stallStart) stallStart = Date.now();
       clearTimeout(stallTimer);
       stallTimer = setTimeout(() => { if (v.readyState < 3) swOnce(); }, 8000);
@@ -1473,46 +1535,35 @@
       const young = Date.now() - bornAt < 180000;
       if (young && stalls >= 3 && stallAcc > 6000) swOnce();
     });
-    // 换源时把进度带过去，别让用户从头看。hls 起播会把 currentTime 抹回 0，
-    // 所以不能只 seek 一次，要在几次事件里一直怼到它真到位为止。
-    let seekTries = 0;
-    let seekTimer = null;
-    const doSeek = () => {
-      if (!(seekTo > 0) || !document.body.contains(v) || seekTries >= 3) return;
-      if (v.readyState < 3 || !(v.duration > 1)) return;
-      if (Math.abs(v.currentTime - seekTo) < 2) { seekTries = 3; return; }
-      seekTries++;
-      try { v.currentTime = seekTo; } catch (e) { /* */ }
-      clearTimeout(seekTimer);
-      seekTimer = setTimeout(doSeek, 900);
+    state.mountCleanup = () => {
+      active = false;
+      clearTimeout(stallTimer);
+      clearTimeout(playTimer);
+      session.dispose();
     };
-    if (seekTo > 0) {
-      ['canplay', 'playing'].forEach((ev) => v.addEventListener(ev, doSeek));
-    }
 
     if (window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({
         maxBufferLength: 24,
-        backBufferLength: 40,
-        // 卡顿换源时从原进度接着播，不要从头开始
-        startPosition: seekTo > 0 ? seekTo : -1
+        backBufferLength: 40
       });
       state.hls = hls;
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-        if (seekTo > 0) { try { hls.startLoad(seekTo); } catch (e) { /* */ } }
+        if (!current()) return;
         buildQuality(m, res, ctx);
-        v.play().catch(() => { /* 用户手动点 */ });
-        ok();
+        nudge();
       });
       // 广告：解析出区间后，播到里面就自动跳过去（不删分片，判错也不丢内容）
       state.ads = [];
       state.adSkips = 0;
       hls.on(window.Hls.Events.LEVEL_LOADED, (evt, data) => {
+        if (!current()) return;
+        if (data?.details?.live) session.onLive();
         const found = adWindows(data && data.details);
         if (found.length) state.ads = found;
       });
       const skipAd = () => {
-        if (SET.get().skipAds === false) return;
+        if (!session.allowsPlay() || SET.get().skipAds === false) return;
         if (!state.ads || !state.ads.length || !document.body.contains(v)) return;
         if (state.adSkips >= 20) return;
         const t = Number(v.currentTime) || 0;
@@ -1527,29 +1578,32 @@
 
       hls.on(window.Hls.Events.LEVEL_SWITCHED, () => {
         const cur = $('#pQ .on');
-        if (cur && cur.dataset.l === '-1' && hls.levels[hls.currentLevel]) {
+        if (current() && $('#pStatus.ok') && !v.paused && !v.seeking &&
+            cur && cur.dataset.l === '-1' && hls.levels[hls.currentLevel]) {
           const h = hls.levels[hls.currentLevel].height;
           setStatus('ok', '直连 ' + who + (h ? ' · ' + h + 'P' : '') + ' 播放中', '缓存本集', 'saveOffline');
         }
       });
       hls.on(window.Hls.Events.ERROR, (evt, data) => {
-        if (!data || !data.fatal) return;
-        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { nextDirect(m, res, ctx); } return; }
-        nextDirect(m, res, ctx);
+        if (!current() || !data || !data.fatal) return;
+        if (!recovered && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+          recovered = true;
+          try { hls.recoverMediaError(); return; } catch (_) { /* fail over */ }
+        }
+        failed();
       });
       hls.loadSource(res.url);
       hls.attachMedia(v);
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
       v.src = res.url;
-      v.play().catch(() => { /* 用户手动点 */ });
-      v.addEventListener('loadedmetadata', ok, { once: true });
+      nudge();
     } else {
       setStatus('fail', '这台设备不支持 HLS 直连，转网页线路…');
-      nextDirect(m, res, ctx);
+      failed();
       return;
     }
 
-    v.addEventListener('error', () => { if (v.currentTime === 0) nextDirect(m, res, ctx); });
+    v.addEventListener('error', failed);
   }
 
   // 标签上的画质，用来在自动换源时优先挑 “更好的那家”
@@ -1562,98 +1616,101 @@
     return 0;
   }
 
-  // 卡顿自动换源：尽量换到「不差于当前画质」的源；实在只有更差的，也换（流畅优先）并说明
-  async function stallSwitch(m, from, ctx, pos) {
-    if (!state.m || state.m.key !== m.key) return;
-    if (!state.autoSw) state.autoSw = { n: 0, last: 0 };
-    if (state.autoSw.n >= 2) {
-      toast('这边网络不太稳，已经换过两次了，还卡就手动点上面别的源');
-      return;
-    }
-    // 冷却 90 秒：刚换过去又要换，只会来回折腾
+  // A stall may retain the old screen while we resolve; the later user choice wins.
+  async function stallSwitch(m, from, ctx) {
+    if (state.direct !== from || state.selecting || !lastDirectPoint(m, ctx)) return;
+    if (state.autoSw.n >= 2) { toast('已经自动换过两次，请手动试其他线路'); return; }
     if (state.autoSw.last && Date.now() - state.autoSw.last < 90000) return;
+    const request = claimDirect();
     state.autoSw.n++;
     state.autoSw.last = Date.now();
-    const curId = from && from.site ? from.site.id : null;
-    const curRank = qualityRank(from && from.label);
-    if (curId) state.directTried[curId] = true;
-
-    const seen = (state.directAll || []).filter((r) => r.site.id !== curId && !state.directTried[r.site.id]);
+    const curId = from.site.id;
+    const curRank = qualityRank(from.label);
     const byQuality = (a, b) => qualityRank(b.label) - qualityRank(a.label) || (b.score || 0) - (a.score || 0);
-    const good = seen.slice().sort(byQuality).find((r) => qualityRank(r.label) >= curRank);
-    if (good) {
-      switchToSource(m, from, ctx, pos, good);
-      return;
+    const viable = (r) => r.site.id !== curId && !state.directTried[r.site.id] &&
+      qualityRank(r.label) >= curRank;
+    let pick = (state.directAll || []).filter(viable).sort(byQuality)[0];
+    if (!pick) {
+      const rest = MAC.SITES.filter((s) => s.id !== curId && !state.directTried[s.id]).slice(0, 2);
+      const got = (await Promise.all(rest.map((s) => MAC.resolveOn(s.id, m, ctx).catch(() => null))))
+        .filter(Boolean);
+      if (!ownsDirect(request, m, ctx) || state.direct !== from) return;
+      pick = got.filter(viable).sort(byQuality)[0];
+      got.forEach((r) => { if (!state.directAll.some((x) => x.site.id === r.site.id)) state.directAll.push(r); });
     }
-
-    // 已经解析过的都不够好：再去现问最多两家没试过的
-    const rest = MAC.SITES.filter((s) => !state.directTried[s.id] && s.id !== curId).slice(0, 2);
-    const got = (await Promise.all(rest.map((s) => MAC.resolveOn(s.id, m, ctx)
-      .then((r) => { state.directTried[s.id] = true; return r; })
-      .catch(() => { state.directTried[s.id] = true; return null; })))).filter(Boolean);
-    got.forEach((r) => { if (!state.directAll.some((x) => x.site.id === r.site.id)) state.directAll.push(r); });
-    const freshGood = got.slice().sort(byQuality).find((r) => qualityRank(r.label) >= curRank);
-    if (freshGood) { switchToSource(m, from, ctx, pos, freshGood); return; }
-    // 其他家画质更低就不自动降级了，只提醒一句，让用户自己决定
-    toast('这边网络有点卡，但其他家画质更低，先不给你换');
-    return;
-  }
-
-  function switchToSource(m, from, ctx, pos, pick) {
-    // 防御：绝不「换成当前这家」，那等于重启一次播放
-    if (state.direct && state.direct.site && state.direct.site.id === pick.site.id) return;
+    if (!ownsDirect(request, m, ctx) || state.direct !== from) return;
+    if (!pick) { toast('暂未找到同等画质的线路，请手动选择'); return; }
+    const pos = lastDirectPoint(m, ctx);
+    state.directTried[curId] = true;
     state.directTried[pick.site.id] = true;
-    const label = pick.site.name + (pick.label ? ' · ' + pick.label : '');
-    toast('有点卡，已自动换到 ' + label);
-    setStatus('', '卡顿，已换到 ' + pick.site.name + '，从 ' + fmtT(pos) + ' 接着播…', '缓存本集', 'saveOffline');
+    toast('卡顿，正在切到 ' + pick.site.name);
     mountDirect(m, pick, ctx, pos);
   }
 
-  async function nextDirect(m, failed, ctx, opts) {
-    if (failed && failed.site) state.directTried[failed.site.id] = true;
-    if (state.direct) state.directTried[state.direct.site.id] = true;
+  async function nextDirect(m, failed, ctx) {
+    if (state.m !== m || state.season !== ctx.season || state.episode !== ctx.episode ||
+        (failed && state.direct !== failed)) return;
+    if (state.selecting) return;
+    const point = lastDirectPoint(m, ctx);
+    const request = claimDirect();
+    if (failed?.site) state.directTried[failed.site.id] = true;
+    destroyDirect();
+    state.direct = null;
+    state.resumeCarry = point;
     renderSrcChips();
-    const rest = MAC.SITES.filter((s) => !state.directTried[s.id]);
-    if (!rest.length) {
-      const why = opts && opts.why;
-      destroyDirect();
-      state.direct = null;
-      showFrame();
-      renderSrcChips();
-      setStatus('fail', why ? why + '，直连都不行，转网页线路…' : '直连片源都试过了，转网页线路…');
-      if (why) toast('直连都卡，先给你切网页线路');
-      const line = H.firstUsable(LINES.order().filter((l) => LINES.urlFor(l, m, ctx)), m, ctx);
-      if (line) loadLine(m, line);
-      else setStatus('fail', '这部片暂时没有可用线路');
+    const rest = MAC.SITES.filter((site) => !state.directTried[site.id]);
+    for (const site of rest) {
+      if (!ownsDirect(request, m, ctx)) return;
+      state.directTried[site.id] = true;
+      setStatus('', '上一条线不可用，正在接入 ' + site.name + '…', '改用网页线路', 'webfirst');
+      let res = state.directAll.find((r) => r.site.id === site.id);
+      if (!res) res = await MAC.resolveOn(site.id, m, ctx).catch(() => null);
+      if (!ownsDirect(request, m, ctx)) return;
+      if (!res) continue;
+      if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
+      mountDirect(m, res, ctx, point);
       return;
     }
-    const site = rest[0];
-    state.directTried[site.id] = true;
-    const why = opts && opts.why ? opts.why + '，' : '';
-    setStatus('', why + '直连切到 ' + site.name + '…', '改用网页线路', 'webfirst');
-    const res = await MAC.resolveOn(site.id, m, ctx).catch(() => null);
-    if (!res) { nextDirect(m, { site: { id: site.id } }, ctx, opts); return; }
-    if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
-    mountDirect(m, res, ctx, opts && opts.seekTo);
+    showFrame();
+    renderSrcChips();
+    const line = H.firstUsable(LINES.order().filter((l) => LINES.urlFor(l, m, ctx)), m, ctx);
+    if (line) loadLine(m, line);
+    else setStatus('fail', '这部片暂时没有可用线路，可以重试', '重试', 'reload');
   }
 
   async function switchDirect(siteId) {
     const m = state.m;
     if (!m) return;
     const ctx = { season: state.season, episode: state.episode };
-    if (state.direct && state.direct.site.id === siteId) return;
-    const known = (state.directAll || []).find((r) => r.site.id === siteId);
-    if (known) { mountDirect(m, known, ctx); return; }
-    setStatus('', '正在解析 ' + siteId + '…');
-    const res = await MAC.resolveOn(siteId, m, ctx).catch(() => null);
-    if (!res) { state.directTried[siteId] = true; renderSrcChips(); toast('这家没有这部片'); return; }
+    if (state.direct?.site.id === siteId && !state.directFailed && !state.selecting) return;
+    const request = claimDirect();
+    const fallbackPoint = lastDirectPoint(m, ctx);
+    state.selecting = request;
+    let res = state.directAll.find((r) => r.site.id === siteId);
+    if (!res) {
+      setStatus('', '正在解析 ' + siteId + '…');
+      res = await MAC.resolveOn(siteId, m, ctx).catch(() => null);
+    }
+    if (!ownsDirect(request, m, ctx)) return;
+    state.selecting = 0;
+    if (!res) {
+      state.directTried[siteId] = true;
+      renderSrcChips();
+      if (state.directFailed && state.direct) nextDirect(m, state.direct, ctx);
+      else if (state.direct) setStatus('', '当前线路没切换，仍保留原播放器', '重试换线', 'nextline');
+      else setStatus('fail', '这家没有这部片，可以换一家或重试', '重试', 'reload');
+      return;
+    }
     if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
-    mountDirect(m, res, ctx);
+    delete state.directTried[siteId];
+    mountDirect(m, res, ctx, lastDirectPoint(m, ctx) || fallbackPoint);
   }
 
   function useWebLines() {
     const m = state.m;
     if (!m) return;
+    claimDirect();
+    state.resumeCarry = null;
     state.webPicked = true;
     const ctx = { season: state.season, episode: state.episode };
     destroyDirect();
@@ -1714,6 +1771,8 @@
   }
 
   function openOfflinePlayer(it) {
+    claimDirect();
+    state.resumeCarry = null;
     clearTimeout(state.playTimer);
     destroyDirect();
     state.m = null;
@@ -1742,15 +1801,19 @@
     }
   }
 
-  function loadLine(m, line) {
-    const frame = $('#pframe');
-    if (!frame) return;
+  function loadLine(m, line, concurrentDirect) {
+    const old = $('#pframe');
+    if (!old) return;
+    const request = concurrentDirect ? state.directRequest : claimDirect();
+    const frame = old.cloneNode(false);
+    old.onload = null;
+    state.resumeCarry = null;
     destroyDirect();
     state.direct = null;
-    showFrame();
     renderSrcChips();
     const ctx = { season: state.season, episode: state.episode };
     const url = LINES.urlFor(line, m, ctx);
+    const current = () => ownsDirect(request, m, ctx) && $('#pframe') === frame && !state.direct;
     state.lineId = line.id;
     state.loaded = false;
     const st = $('#pStatus'), msg = $('#pMsg');
@@ -1760,17 +1823,19 @@
     const sub = $('#pSub');
     if (sub) sub.textContent = typeName(m) + ' · ' + m.year + (m.type === 'tv' ? ' · 第' + state.season + '季第' + state.episode + '集' : '');
     frame.onload = () => {
+      if (!current()) return;
       state.loaded = true;
       const s = $('#pStatus');
       if (s) { s.className = 'p-status ok'; }
       const m2 = $('#pMsg');
       if (m2) m2.textContent = shortLine(line.label) + ' 已加载，若画面空白点一下中间播放键';
     };
-    try { frame.src = url; } catch { toast('这条线路地址拼不出来'); }
+    try { frame.src = url; old.replaceWith(frame); showFrame(); }
+    catch { toast('这条线路地址拼不出来'); return; }
 
     clearTimeout(state.playTimer);
     state.playTimer = setTimeout(() => {
-      if (state.loaded) return;
+      if (!current() || state.loaded) return;
       const skip = SET.get().autoSkip !== false;
       const s = $('#pStatus'), mm = $('#pMsg');
       if (s) s.className = 'p-status fail';
@@ -1809,8 +1874,8 @@
     clearTimeout(state.playTimer);
     clearInterval(state.dlTimer);
     state.dlTimer = null;
-    clearTimeout(state.directTimer);
-    state.directPending = false;
+    claimDirect();
+    state.resumeCarry = null;
     destroyDirect();
     state.direct = null;
     const f = $('#pframe');
@@ -2108,8 +2173,14 @@
       case 'reload': {
         const m = state.m;
         if (!m) break;
-        if (state.direct) mountDirect(m, state.direct, { season: state.season, episode: state.episode });
-        else { const l = LINES.order().find((x) => x.id === state.lineId); if (l) loadLine(m, l); }
+        const ctx = { season: state.season, episode: state.episode };
+        if (state.direct) mountDirect(m, state.direct, ctx, lastDirectPoint(m, ctx));
+        else {
+          const lines = LINES.order().filter((l) => LINES.urlFor(l, m, ctx));
+          const activeWeb = lines.find((l) => l.id === state.lineId);
+          if (activeWeb && state.loaded && !state.resumeCarry) loadLine(m, activeWeb);
+          else { state.directTried = {}; startDirect(m, ctx, lines); }
+        }
         break;
       }
       case 'closePlayer': closePlayer(); break;

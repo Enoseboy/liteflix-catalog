@@ -1,0 +1,232 @@
+"""Run current branch web assets temporarily in the pre-installed, isolated Android QA WebView."""
+import argparse
+import base64
+from collections import Counter
+import json
+import re
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import websocket
+
+QA = 'app.liteflix.mobile.experienceqa'
+PROD = 'app.liteflix.mobile'
+WIFI_QA = 'app.liteflix.mobile.wifiqa'
+SHELL = 'https://appassets.androidplatform.net'
+CDN = 'https://resume-fixture.invalid'
+TITLE = '离线合成切线测试剧'
+APP = Path(__file__).resolve().parents[3] / 'app'
+
+
+def evidence(label, fields):
+    print(json.dumps({'check': label, 'result': fields}, ensure_ascii=False), flush=True)
+
+
+class Device:
+    def __init__(self, serial, media):
+        self.serial = serial
+        self.media = media
+        self.seq = 0
+        self.port = None
+        self.ws = None
+        self.break_b = False
+        self.count = Counter()
+
+    def adb(self, *cmd):
+        r = subprocess.run(['adb', '-s', self.serial, *cmd], capture_output=True,
+                           encoding='utf8', errors='replace', timeout=12)
+        if r.returncode:
+            raise RuntimeError('ADB operation failed')
+        return r.stdout.strip()
+
+    def app_sha(self, name):
+        out = self.adb('shell', 'pm', 'path', name)
+        if not re.fullmatch(r'package:/data/app/[a-zA-Z0-9/=_~.-]+/base.apk', out):
+            raise RuntimeError('QA package, APK path or coexistence precondition failed')
+        return self.adb('shell', 'sha256sum', out[8:]).split()[0]
+
+    def lock_check(self):
+        if not re.search(r'\bshowing=false\b', self.adb('shell', 'dumpsys', 'window', 'policy')):
+            raise SystemExit('Device locked; stopped before starting or changing any app')
+
+    def open(self):
+        self.adb('shell', 'am', 'start', '-W', '-n', QA + '/.MainActivity')
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            pid = self.adb('shell', 'pidof', QA)
+            if re.fullmatch(r'\d+', pid) and \
+                    '@webview_devtools_remote_' + pid in self.adb('shell', 'cat', '/proc/net/unix'):
+                break
+            time.sleep(.25)
+        else:
+            raise RuntimeError('Debug listener of isolated QA app is unavailable')
+        self.port = self.adb('forward', 'tcp:0', 'localabstract:webview_devtools_remote_' + pid)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f'http://127.0.0.1:{self.port}/json', timeout=5) as response:
+            pages = json.load(response)
+        url = next(p['webSocketDebuggerUrl'] for p in pages
+                   if p['type'] == 'page' and p.get('url', '').startswith(SHELL + '/index.html'))
+        if not re.fullmatch(r'ws://127\.0\.0\.1:' + self.port + r'/devtools/page/[\w.-]+', url):
+            raise RuntimeError('Unexpected QA WebView debugger page')
+        self.ws = websocket.create_connection(url, suppress_origin=True, timeout=8)
+        self.call('Network.enable')
+        self.call('Network.setBypassServiceWorker', bypass=True)
+        self.call('Network.setCacheDisabled', cacheDisabled=True)
+        self.call('Fetch.enable', patterns=[{'urlPattern': '*', 'requestStage': 'Request'}])
+        self.call('Page.navigate', url=SHELL + '/index.html?resume-fixture')
+
+    def send(self, method, **params):
+        self.seq += 1
+        self.ws.send(json.dumps({'id': self.seq, 'method': method, 'params': params}))
+        return self.seq
+
+    def deliver(self, request):
+        address = urlsplit(request['request']['url'])
+        name = address.path.rsplit('/', 1)[-1]
+        status, content, mime = 404, b'not a QA fixture', 'text/plain'
+        if address.hostname == 'appassets.androidplatform.net' and address.path == '/' + name:
+            if name in {'index.html', 'icon.svg', 'manifest.webmanifest', 'sw.js', 'catalog-data.js',
+                        'library.js', 'store.js', 'remote.js', 'app.js', 'settings.js',
+                        'source-lines.js', 'health.js', 'mac-source.js', 'live.js', 'hls.min.js',
+                        'playback-resume.js'}:
+                content = (APP / name).read_bytes()
+                mime = ('text/javascript' if name.endswith('.js') else 'image/svg+xml' if name.endswith('.svg')
+                        else 'text/html' if name.endswith('.html') else 'application/manifest+json')
+                status = 200
+                self.count['app_' + name] += 1
+        elif address.hostname == 'resume-fixture.invalid':
+            if m := re.fullmatch(r'/catalog/qa-([ab])/api\.php/provide/vod/', address.path):
+                if parse_qs(address.query).get('wd', [''])[0] == TITLE:
+                    label = '#'.join(f'第{i}集${CDN}/{m[1]}/e{i}/index.m3u8' for i in (1, 2))
+                    vod = dict(vod_id='qa-' + m[1], vod_name=TITLE, vod_year='2026',
+                               vod_play_url=label, vod_play_from='fixture')
+                    content = json.dumps({'code': 1, 'list': [vod]}, ensure_ascii=False).encode()
+                    status, mime = 200, 'application/json'
+                    self.count['catalog'] += 1
+            elif m := re.fullmatch(r'/([ab])/e([12])/(index\.m3u8|seg(\d{3})\.ts)', address.path):
+                if self.break_b and m[1] == 'b' and m[4] and int(m[4]) >= 29:
+                    self.count['intentional_segment_404'] += 1
+                else:
+                    status = 200
+                    mime = 'video/mp2t' if m[4] else 'application/vnd.apple.mpegurl'
+                    content = (self.media / '96' / m[3]).read_bytes()
+                    self.count['media_' + m[1]] += 1
+        else:
+            # Do not let an app boot refresh pull real resources into this QA page.
+            self.send('Fetch.failRequest', requestId=request['requestId'], errorReason='BlockedByClient')
+            return
+        self.send('Fetch.fulfillRequest', requestId=request['requestId'], responseCode=status,
+                  responseHeaders=[{'name':'Content-Type','value':mime},
+                                   {'name':'Access-Control-Allow-Origin','value':SHELL},
+                                   {'name':'Cache-Control','value':'no-store'}],
+                  body=base64.b64encode(content).decode('ascii'))
+
+    def call(self, method, **params):
+        index = self.send(method, **params)
+        while True:
+            item = json.loads(self.ws.recv())
+            if item.get('method') == 'Fetch.requestPaused':
+                self.deliver(item['params'])
+            if item.get('id') == index:
+                if 'error' in item:
+                    raise RuntimeError('QA CDP command failed: ' + method)
+                return item.get('result', {})
+
+    def js(self, expression):
+        r = self.call('Runtime.evaluate', expression=expression, awaitPromise=True, returnByValue=True)
+        if 'exceptionDetails' in r:
+            raise RuntimeError('QA page expression failed')
+        return r.get('result', {}).get('value')
+
+    def wait(self, expr, seconds=28):
+        cap = time.monotonic() + seconds
+        while time.monotonic() < cap:
+            val = self.js('(' + expr + ')()')
+            if val:
+                return val
+            time.sleep(.15)
+        raise AssertionError('QA display condition not met; requests=' + str(dict(self.count)))
+
+    def play(self, site, low, high, seconds=35):
+        return self.wait(f"""() => {{
+          const s=window.resumeQA();
+          return s.source==='qa-{site}'&&s.w===640&&s.h===360&&s.t>={low}&&s.t<={high}&&
+                 s.good&&!s.paused&&s.frames>0 ? s : null;
+        }}""", seconds)
+
+    def cleanup(self):
+        try:
+            if self.ws:
+                try:
+                    self.js("document.querySelector('#player.open [data-act=closePlayer]')?.click();true")
+                finally:
+                    self.ws.close()
+        finally:
+            try:
+                if self.port:
+                    self.adb('forward', '--remove', 'tcp:' + self.port)
+            finally:
+                self.adb('shell', 'am', 'force-stop', QA)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--serial', required=True)
+    p.add_argument('--apk-hash', required=True, help='Current independent QA package SHA-256')
+    p.add_argument('--media', required=True, type=Path)
+    a = p.parse_args()
+    d = Device(a.serial, a.media)
+    d.lock_check()
+    expected = (d.app_sha(PROD), d.app_sha(WIFI_QA), d.app_sha(QA))
+    if expected[2] != a.apk_hash:
+        raise SystemExit('Isolated QA APK SHA-256 does not match; nothing opened')
+    network = lambda: tuple(d.adb('shell', 'settings', 'get', 'global', n) for n in ('wifi_on', 'mobile_data'))
+    net_before = network()
+    try:
+        d.open()
+        d.wait("""()=>!!window.LiteFlixResume&&!!window.LiteFlixMac&&!!document.querySelector('#tbSearch')""")
+        assert d.js('location.origin') == SHELL and d.js('LiteFlixNative.appVersion()') == '2.7.1-expqa'
+        d.js("""(()=>{
+          const m=LiteFlixMac;
+          const cdn='https://resume-fixture.invalid';
+          m.SITES.splice(0,m.SITES.length,...['a','b'].map(k=>({id:'qa-'+k,name:'QA-'+k,api:cdn})));
+          m.setApiOverride(cdn+'/catalog');
+          LiteFlixLines.order=()=>[];
+          LiteFlixHealth.probeAll=async()=>({});
+          window.resumeQA=()=>{const v=document.querySelector('#pVideo'); return v ? {
+            source:document.querySelector('#psrc .line.on')?.dataset.id, t:v.currentTime,
+            w:v.videoWidth,h:v.videoHeight,paused:v.paused,
+            frames:v.getVideoPlaybackQuality()?.totalVideoFrames||0,
+            good:!!document.querySelector('#pStatus.ok')} : {};};
+          document.querySelector('#tbSearch').click();
+          const input=document.querySelector('#q');
+          input.value='离线合成切线测试剧';input.dispatchEvent(new Event('input',{bubbles:true}));
+          document.querySelector('#q')?.blur();return true;
+        })()""")
+        d.wait("()=>!!document.querySelector('#onlineBox [data-act=online]')")
+        d.js("document.querySelector('#onlineBox [data-act=online]').click();true")
+        d.play('a', .2, 9)
+        d.js("document.querySelector('#pVideo').currentTime=18")
+        a1 = d.play('a', 18.5, 30)
+        d.js("document.querySelector('[data-act=src][data-id=qa-b]').click();true")
+        b = d.play('b', a1['t'] - 1.25, a1['t'] + 6)
+        evidence('manual_resume', {'from': a1, 'to': b})
+        d.break_b = True
+        b1 = d.play('b', 20.5, 33)
+        d.js("document.querySelector('#pVideo').currentTime=72;true")
+        a2 = d.play('a', b1['t'] - 1.25, b1['t'] + 13, seconds=45)
+        assert d.count['intentional_segment_404'] > 0
+        evidence('segment_404_resume', {'from': b1, 'rejected_seek': 72, 'to': a2})
+        evidence('fixture_request_summary', dict(d.count))
+    finally:
+        d.cleanup()
+    assert expected == (d.app_sha(PROD), d.app_sha(WIFI_QA), d.app_sha(QA))
+    assert network() == net_before
+    evidence('three_APKs_and_network_unchanged', True)
+
+
+if __name__ == '__main__':
+    main()
