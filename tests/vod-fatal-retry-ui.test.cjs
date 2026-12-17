@@ -26,3 +26,17 @@ test('a late buffering tick cannot replace fatal VOD retry action',()=>{
   tick();
   assert.deepEqual(labels,[]);
 });
+
+
+test('a terminally failed video ignores late resume-session events',()=>{
+  const m=js.match(/const session = RESUME\.bind\(v, identity, point, \{\s*(current[^\n]+)\n\s*onClear/);
+  assert.ok(m);
+  let terminal=false;
+  const config=runInNewContext('({'+m[1]+'})', {
+    current:()=>true,
+    state:{get directFailed(){return terminal}},
+  });
+  assert.equal(config.current(),true);
+  terminal=true;
+  assert.equal(config.current(),false);
+});

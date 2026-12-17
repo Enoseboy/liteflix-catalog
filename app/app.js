@@ -1604,7 +1604,7 @@
     const current = () => active && recovery.current(token) && state.direct === res && $('#pVideo') === v &&
       state.m === m && state.season === ctx.season && state.episode === ctx.episode;
     const session = RESUME.bind(v, identity, point, {
-      current,
+      current: () => current() && !state.directFailed,
       onClear: () => { state.resumeCarry = null; recovery.clearProgress(token); },
       onSettled: (reason) => {
         if (reason === 'duration' || reason === 'live' || reason === 'timeout') {
@@ -1686,7 +1686,7 @@
     v.addEventListener('canplay', nudge);
     v.addEventListener('seeked', nudge);
     v.addEventListener('play',()=>{ started=true; delete v.dataset.vodBufferHold; delete v.dataset.vodHoldLabel; });
-    v.addEventListener('timeupdate',()=>{if(current()&&state.verifiedSite===res.site.id&&!v.seeking&&!v.paused)recovery.progressed(token,session.checkpoint());});
+    v.addEventListener('timeupdate',()=>{if(current()&&!state.directFailed&&state.verifiedSite===res.site.id&&!v.seeking&&!v.paused)recovery.progressed(token,session.checkpoint());});
     v.addEventListener('playing',()=>recovery.arm(token));
     v.addEventListener('pause',()=>{if(current()&&v.readyState>=2)recovery.disarm(token);});
     const playTimer = setInterval(()=>{
