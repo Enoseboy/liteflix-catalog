@@ -2507,8 +2507,9 @@
       case 'lfs': toggleLiveFull(); break;
       case 'lgroup': state.liveSheetGroup = t.dataset.g; renderLiveSheet(); break;
       case 'lch': {
-        liveSheet(false);
-        openLive(Number(t.dataset.i));
+        const i = Number(t.dataset.i);
+        if (liveAll()[i]?.url) liveSheet(false);
+        openLive(i);
         break;
       }
       case 'lretry': {
@@ -2654,7 +2655,7 @@
       <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道 · 只收 https</span></div>
       <div class="lv-groups">${groups.map((g) => `<button data-act="lvgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('')}</div>
       <div class="lv-grid">${rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}">
-        <b>${esc(c.name)}</b><span>${esc(c.group)}${c.url ? '' : ' · 官网'}</span></button>`).join('') || '<div class="empty">这个分类还没有频道</div>'}</div>`;
+        <b>${esc(c.name)}</b><span>${esc(c.group)}${c.url ? '' : ' · 仅官网'}</span></button>`).join('') || '<div class="empty">这个分类还没有频道</div>'}</div>`;
   }
 
   // 直播播放器外壳：视频铺满整屏（横屏不裁切），控件是浮层，底部是换台面板
@@ -2815,13 +2816,35 @@
         const i = all.indexOf(c);
         const on = i === Number(state.liveCh);
         return `<button class="lv-card live${on ? ' cur' : ''}" data-act="lch" data-i="${i}">
-          <b>${esc(c.name)}</b><span>${on ? '正在播' : esc(c.group) + (c.url ? '' : ' · 官网')}</span></button>`;
+          <b>${esc(c.name)}</b><span>${on ? '正在播' : esc(c.group) + (c.url ? '' : ' · 仅官网')}</span></button>`;
       }).join('') || '<div class="empty">这个分类还没有频道</div>';
     }
   }
 
-  // 央视 / 大卫视没有长期稳定的公开直链（官网用动态签名，几分钟就过期），
-  // 这类频道只存官网直播页，点了交给系统浏览器，1080P 且不会失效。
+  // PAGE records have no in-app media URL. Opening the channel never navigates away.
+  function showLiveOfficialPage(ch) {
+    if (!/^https:\/\//i.test(String(ch.page || ''))) {
+      toast('暂无站内直播源'); return;
+    }
+    let dlg = $('#liveOfficialNotice');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'liveOfficialNotice';
+      dlg.setAttribute('aria-labelledby','liveOfficialTitle');
+      dlg.setAttribute('aria-describedby','liveOfficialDesc');
+      dlg.innerHTML = '<h2 id="liveOfficialTitle"></h2><p id="liveOfficialDesc">暂无可用的站内直播源。可以留在直播列表，或手动打开官网。</p><div class="live-official-actions"><button type="button" autofocus>留在直播</button><button type="button">浏览器打开官网</button></div>';
+      document.body.appendChild(dlg);
+    }
+    if (typeof dlg.showModal !== 'function') {
+      toast('暂无站内直播源'); return;
+    }
+    dlg.querySelector('h2').textContent = ch.name + ' · 仅官网';
+    const [stay, go] = dlg.querySelectorAll('button');
+    stay.onclick = () => dlg.close();
+    go.onclick = () => { dlg.close(); openExternal(ch.page); };
+    if (!dlg.open) dlg.showModal();
+  }
+
   function openExternal(url) {
     if (!/^https:\/\//i.test(String(url || ''))) return;
     const n = window.LiteFlixNative;
@@ -2834,7 +2857,7 @@
   function openLive(i) {
     const all = liveAll();
     if (!all[i]) return;
-    if (!all[i].url && all[i].page) { openExternal(all[i].page); return; }
+    if (!all[i].url) { showLiveOfficialPage(all[i]); return; }
     const box = buildLiveShell();
     stopLiveRecovery();
     box.classList.add('open');
@@ -2858,7 +2881,7 @@
     syncLiveBars();
   }
 
-  // 自动换台 / 上一个 / 下一个都跳过「官网」频道，不然播到一半会把浏览器弹出来
+  // 自动换台和上下台只选择可站内播放的频道。
   function stepStream(i, dir) {
     const all = liveAll();
     for (let k = 1; k <= all.length; k++) {
