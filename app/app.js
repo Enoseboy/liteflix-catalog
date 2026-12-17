@@ -1690,7 +1690,7 @@
     v.addEventListener('playing',()=>recovery.arm(token));
     v.addEventListener('pause',()=>{if(current()&&v.readyState>=2)recovery.disarm(token);});
     const playTimer = setInterval(()=>{
-      if(!current()||v.ended)return;
+      if(!current()||v.ended||state.directFailed)return;
       if(!started)nudge();
       else if(v.dataset.vodBufferHold==='1'&&v.paused)refreshHeldBuffer();
       else if(stallStart&&!v.paused&&!v.seeking&&Date.now()-stallStart>=3000){
