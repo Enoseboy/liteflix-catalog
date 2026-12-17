@@ -60,4 +60,3 @@ test('real stall without pause keeps 8 second recovery threshold',()=>{
     assert.deepEqual(d.fails,[{why:'stall',at:9000}]);
     assert.deepEqual(d.finish(),{key:'vod-buffering',count:1,totalMs:8000});
 });
-
