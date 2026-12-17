@@ -1670,6 +1670,9 @@
     let stalls = 0;
     let stallStart = 0;
     let stallAcc = 0;
+    // Keep the recovery accumulators unchanged; only exclude pause overlap from telemetry.
+    let metricPauseAt = null;
+    let metricPausedMs = 0;
     let stallTimer = null;
     let swFired = false;
     const swOnce = () => {
@@ -1692,13 +1695,27 @@
         if (v.readyState < 3) swOnce();
       }, 8000);
     };
+    const endMetricPause = (now) => {
+      if (metricPauseAt === null) return;
+      metricPausedMs += Math.max(0, now - metricPauseAt);
+      metricPauseAt = null;
+    };
     const endStall = () => {
-      if (stallStart) { stallAcc += Date.now() - stallStart; stallStart = 0; }
+      if (stallStart) {
+        const now = Date.now();
+        endMetricPause(now);
+        stallAcc += now - stallStart;
+        stallStart = 0;
+      }
       clearTimeout(stallTimer);
       stallTimer = null;
     };
     v.addEventListener('waiting', () => { if (v.currentTime > 0.5) stalls++; beginStall(); });
     v.addEventListener('stalled', beginStall);
+    v.addEventListener('pause', () => {
+      if (current() && stallStart && metricPauseAt === null) metricPauseAt = Date.now();
+    });
+    v.addEventListener('play', () => endMetricPause(Date.now()));
     v.addEventListener('playing', () => {
       endStall();
       const young = Date.now() - bornAt < 180000;
@@ -1709,7 +1726,7 @@
       disposeControls?.();
       if(frameRequest!==undefined)v.cancelVideoFrameCallback?.(frameRequest);
       endStall();
-      if(stalls>0)playbackMetric('vod-buffering',{count:stalls,totalMs:stallAcc});
+      if(stalls>0)playbackMetric('vod-buffering',{count:stalls,totalMs:Math.max(0,stallAcc-metricPausedMs)});
       clearTimeout(stallTimer);
       clearTimeout(playTimer);
       session.dispose();
