@@ -14,11 +14,11 @@ const noop = () => {};
 // Exercise the actual click handler, player and health module. DOM, CDNs, timers
 // and video events are local doubles; boot, gestures and subtitles are not run.
 function setup() {
-  const nodes = new Map(), timers = new Map(), storage = new Map();
+  const nodes = new Map(), timers = new Map(), intervals = new Map(), storage = new Map();
   const node = id => {
     const listeners = {}, classes = new Set(id === 'player' ? ['open'] : []);
     const el = {
-      id, classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+      id, dataset:{}, buffered:{length:0}, classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
       querySelector: () => null, querySelectorAll: () => [],
       appendChild(child) { if (child.id) nodes.set(child.id, child); },
       cloneNode() { return node(this.id); },
@@ -70,8 +70,9 @@ function setup() {
     },
     addEventListener: noop, removeEventListener: noop,
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
-    clearTimeout(fn) { timers.delete(fn); }, clearInterval: noop
+    clearTimeout(fn) { timers.delete(fn); }, setInterval(fn,ms){intervals.set(fn,ms);return fn;}, clearInterval(fn){intervals.delete(fn);}
   };
+  let now=1000; sb.Date={now:()=>now};
   sb.window = sb;
   vm.createContext(sb);
   vm.runInContext(read('health.js'), sb);
@@ -83,8 +84,8 @@ function setup() {
   const api = sb.api;
   api.state.m = media;
   return {
-    ...api, sb, mac, get: id => nodes.get(id), health: sb.LiteFlixHealth,
-    run(ms) { for (const [fn, n] of [...timers]) if (n === ms) { timers.delete(fn); fn(); } },
+    ...api, sb, mac, get: id => nodes.get(id), health: sb.LiteFlixHealth, elapse:ms=>{now+=ms;},
+    run(ms) { for (const [fn, n] of [...timers]) if (n === ms) { timers.delete(fn); fn(); } for(const [fn,n] of intervals)if(n===ms)fn(); },
     click(dataset) { api.onClick({ target: { closest: () => ({ dataset }) } }); },
     mount(id) { api.mountDirect(media, direct(id), { season: 1, episode: 1 }); return nodes.get('pVideo'); }
   };
@@ -114,15 +115,16 @@ test('detail click respects explicit B; iframe load stays unverified and does no
   assert.match(x.get('pMsg').textContent, /播放未确认/);
 });
 
-test('no iframe load still advances at 12 seconds; stale load cannot confirm another page', () => {
+test('a slow iframe stays selected; a stale load cannot confirm after manual change', () => {
   const x = setup();
   x.loadLine(media, lines[0]);
   const old = x.get('pframe').onload;
   x.run(12000);
-  assert.equal(x.state.lineId, 'B');
+  assert.equal(x.state.lineId, 'A');
+  assert.match(x.get('pMsg').textContent,/加载偏慢/);
+  x.loadLine(media, lines[1]);
   old();
   assert.equal(x.state.loaded, false);
-  assert.equal(x.health.get(lines[0]), 'fail');
 });
 
 test('HLS manifest, level, denied autoplay, seek and audio-only time do not turn the chip green', async () => {
@@ -199,7 +201,7 @@ test('fatal direct error is not confused with a cached match or a manual switch'
   x.mount('X');
   x.state.hls.emit('error', { fatal:true, type:'network' });
   await new Promise(setImmediate);
-  assert.equal(x.state.direct.site.id, 'Y');
+  assert.equal(x.state.direct.site.id, 'X');
   assert.equal(x.chipState('X'), 'fail');
   assert.match(x.get('psrc').innerHTML, /播放失败/);
   await x.switchDirect('X');
@@ -207,15 +209,14 @@ test('fatal direct error is not confused with a cached match or a manual switch'
   assert.notEqual(x.chipState('Y'), 'fail');
 });
 
-test('3s automatic web preview still permits late direct; manual B choice does not', async () => {
+test('initial delay does not start web; manual B still wins over late lookup', async () => {
   for (const manual of [false, true]) {
     const x = setup();
     let resolve;
     x.mac.resolve = () => new Promise(done => { resolve = done; });
     x.click({ act:'play', key:media.key });
     x.run(3000);
-    assert.equal(x.get('pframe').src, 'about:blank#A');
-    x.get('pframe').onload();
+    assert.equal(x.get('pframe').src, undefined);
     if (manual) x.click({ act:'line', id:'B' });
     resolve({ primary:direct('X'), all:[direct('X')] });
     await new Promise(setImmediate);
@@ -246,6 +247,7 @@ function earlyBufferingFixture() {
   x.mac.resolveOn = async id => direct(id);
   const v = x.mount('X');
   Object.assign(v, { paused: false, readyState: 3, videoWidth: 640, videoHeight: 360, currentTime: 2 });
+  v.emit('play');
   v.emit('playing');
   v.emit('timeupdate');
   v.currentTime = 2.25;
@@ -256,15 +258,15 @@ function earlyBufferingFixture() {
   return { x, v };
 }
 
-test('a confirmed early stall can fail over before 8 seconds of media time', async () => {
+test('a confirmed early stall keeps the same line', async () => {
   const {x, v} = earlyBufferingFixture();
   x.run(7999);
   assert.equal(x.get('pVideo'), v);
   x.run(8000);
   await new Promise(setImmediate);
-  assert.equal(x.state.direct.site.id, 'Y');
-  assert.notEqual(x.get('pVideo'), v);
-  assert.equal(x.get('pVideo').currentTime, 0); // no seek without replacement metadata
+  assert.equal(x.state.direct.site.id, 'X');
+  assert.equal(x.get('pVideo'), v);
+  assert.equal(v.currentTime, 2.25);
 });
 
 test('an early buffering timer does not switch on pause or an unrelated seek', async () => {
@@ -278,4 +280,36 @@ test('an early buffering timer does not switch on pause or an unrelated seek', a
     assert.equal(x.get('pVideo'), v, change);
     assert.equal(x.state.direct.site.id, 'X', change);
   }
+});
+
+test('real player gate starts with fast contiguous buffer and leaves user pause alone', async ()=>{
+ const x=setup(),v=x.mount('X');let plays=0;
+ v.play=()=>{plays++;v.paused=false;v.emit('play');return Promise.resolve();};
+ v.readyState=3;v.buffered={length:1,start:()=>0,end:()=>1};
+ v.emit('progress');assert.equal(plays,0);
+ v.buffered.end=()=>2;v.emit('progress');await Promise.resolve();
+ assert.equal(plays,1);
+ v.paused=true;v.emit('pause');v.emit('progress');assert.equal(plays,1);
+});
+test('slow source presents contiguous buffer and waits for six seconds',async()=>{
+ const x=setup(),v=x.mount('X');let plays=0;
+ v.play=()=>{plays++;v.paused=false;v.emit('play');return Promise.resolve();};
+ x.elapse(4000);
+ v.readyState=3;v.buffered={length:2,start:i=>i?25:0,end:i=>i?60:3};
+ v.emit('progress');assert.equal(plays,0);
+ assert.match(x.get('pMsg').textContent,/3.0 \/ 6.0/);
+ v.buffered.end=i=>i?60:6;v.emit('progress');await Promise.resolve();
+ assert.equal(plays,1);assert.equal(x.state.direct.site.id,'X');
+});
+
+test('stall offers same-line hold and wait, then playback only when explicitly requested', async ()=>{
+ const {x,v}=earlyBufferingFixture();let plays=0;
+ v.pause=()=>{v.paused=true;v.emit('pause');};
+ v.play=()=>{plays++;v.paused=false;v.emit('play');return Promise.resolve();};
+ x.elapse(4000);x.run(500);assert.match(x.get('pMsg').textContent,/当前线路卡顿/);
+ x.click({act:'vodBufferHold'});assert.equal(v.paused,true);
+ v.buffered={length:1,start:()=>0,end:()=>10.25};v.emit('progress');x.run(500);
+ assert.match(x.get('pMsg').textContent,/已缓冲 8.0 秒/);assert.equal(plays,0);
+ x.click({act:'vodPlayNow'});await Promise.resolve();assert.equal(plays,1);
+ assert.equal(v.currentTime,2.25);assert.equal(x.get('pVideo'),v);
 });

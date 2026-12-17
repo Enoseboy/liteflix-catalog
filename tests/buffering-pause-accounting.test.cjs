@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const {runInNewContext}=require('node:vm');
 
 const code=readFileSync(process.env.A3_JS || require('node:path').join(__dirname,'../app/app.js'),'utf8').replaceAll('\r\n','\n');
-const start=code.indexOf('    const bornAt = Date.now();\n    const frameRequest=v.requestVideoFrameCallback');
+const start=code.indexOf('    const frameRequest=v.requestVideoFrameCallback');
 const end=code.indexOf("\n    if (window.Hls && window.Hls.isSupported())",start);
 assert(start>=0&&end>start,'expected A3 VOD stall lifecycle');
 function driver(){
@@ -15,7 +15,7 @@ function driver(){
         addEventListener(k,f){if(!events.has(k)) events.set(k,[]);events.get(k).push(f)}};
     const state={};
     runInNewContext(code.slice(start,end),{
-        Date:{now:()=>now}, v, state,
+        Date:{now:()=>now}, v, state, bornAt:0, clearInterval:()=>{},
         Math, Number, active:true, disposeControls:null, playTimer:null, current:()=>true, token:1,
         recovery:{progressed:()=>{},fail:(_,why)=>fails.push({why,at:now})},
         session:{checkpoint:()=>({at:12}),allowsPlay:()=>!v.paused,dispose:()=>{}},
@@ -31,14 +31,14 @@ function driver(){
     }now=end};
     return {emit,step,fails,v,finish:()=>{state.mountCleanup();return metrics[0]}};
 }
-test('repeated paused spans are excluded once, recovery still arms on its original clock',()=>{
+test('repeated paused spans are excluded without automatic switching',()=>{
     const d=driver();
     d.emit('waiting'); d.step(350);
     d.emit('pause');d.step(1000);d.emit('pause');d.step(3000);
     d.emit('play');d.emit('play');d.emit('waiting');d.step(525);
     d.emit('pause');d.step(2200);d.emit('play');
     d.emit('waiting');d.step(1200);d.emit('playing');
-    assert.deepEqual(d.fails,[{why:'stall',at:9000}]);
+    assert.deepEqual(d.fails,[]);
     assert.deepEqual(d.finish(),{key:'vod-buffering',count:3,totalMs:2075});
 });
 test('paused teardown subtracts only overlap with the active waiting interval',()=>{
@@ -55,8 +55,8 @@ test('scrub does not start a new stall interval and normal playback keeps its to
     assert.deepEqual(d.fails,[]);
     assert.deepEqual(d.finish(),{key:'vod-buffering',count:2,totalMs:500});
 });
-test('real stall without pause keeps 8 second recovery threshold',()=>{
+test('real stall without pause is still measured but never switches',()=>{
     const d=driver();d.emit('waiting');d.step(8000);
-    assert.deepEqual(d.fails,[{why:'stall',at:9000}]);
+    assert.deepEqual(d.fails,[]);
     assert.deepEqual(d.finish(),{key:'vod-buffering',count:1,totalMs:8000});
 });

@@ -755,11 +755,10 @@
     setStatus('', '正在解析直连片源（' + MAC.SITES.map((s) => s.name).join(' / ') + '）…',
       web ? '改用网页线路' : '关闭', web ? 'webfirst' : 'closePlayer');
     clearTimeout(state.directTimer);
-    // 直连解析最多等 3 秒，超时先用网页线路顶上，谁先出来先用谁
+    // 构建初始直连前只提示，不在后台打开网页播放器。
     state.directTimer = setTimeout(() => {
       if (!ownsDirect(request, m, ctx) || !state.directPending || state.direct || state.loaded) return;
-      const line = H.firstUsable(lines, m, ctx) || lines[0];
-      if (line) { setStatus('', '直连还在解析，先用网页线路…'); loadLine(m, line, true); }
+      setStatus('', '直连还在解析，可继续等待或手动选网页线路', web ? '选网页线路' : '关闭', web ? 'webfirst' : 'closePlayer');
     }, 3000);
     try {
       let res = null;
@@ -787,7 +786,7 @@
       renderSrcChips();
       if (!state.loaded) {
         const line = H.firstUsable(lines, m, ctx) || (lines || [])[0];
-        if (line) { setStatus('fail', '直连没匹配到，转到网页线路…'); loadLine(m, line); }
+        if (line) { setPlayerWaiting(''); setStatus('fail', '直连没匹配到，可手动选网页线路', '选网页线路', 'webfirst'); }
         else noVodLine(m, ctx);
       }
     }
@@ -1496,7 +1495,15 @@
     const inView=()=>state.vodRecovery===flow && state.m===m && state.season===ctx.season &&
       state.episode===ctx.episode && $('#player')?.classList.contains('open');
     let previous;
-    const flow=RECOVERY.create({mode:'vod',events:window,onMetric:x=>playbackMetric('vod',x),
+    const flow=RECOVERY.create({mode:'vod',autoFallback:false,events:window,onMetric:x=>playbackMetric('vod',x),
+      onBlocked:({reason})=>{
+        if(!inView())return;
+        renderSrcChips();
+        const message=reason==='no-source'?'当前线路无匹配':
+          reason==='startup-timeout'?'当前线路加载偏慢':'当前线路播放失败';
+        setPlayerWaiting('');
+        setStatus('fail',message+'，可继续等、重试或手动换线','重试当前线路','reload');
+      },
       onStart:async ({token,line,reason,checkpoint})=>{
         if(!inView())return;
         previous=line;
@@ -1558,6 +1565,7 @@
   function mountDirect(m, res, ctx, point, recovery, token) {
     if (!recovery) { beginDirectRecovery(m,res,ctx,point,false); return; }
     claimDirect();
+    recovery.disarm(token); // valid slow video may preload beyond the discovery timeout
     clearTimeout(state.playTimer);
     hideFrame();
     destroyDirect();
@@ -1577,7 +1585,7 @@
     v.playsInline = true;
     v.controls = false;
     const identity = RESUME.variant(m, ctx, res);
-    v.autoplay = !RESUME.compatible(point?.identity, identity);
+    v.autoplay = false;
     v.preload = 'auto';
     v.poster = PLAYER_POSTER;
     v.setAttribute('aria-label', '直连播放器');
@@ -1626,9 +1634,10 @@
     state.resume = session;
     if (session.initial === 'identity') toast('这条线路的影片版本或分集无法确认，不继承进度');
 
-    // Keep automatic playback closed until the replacement metadata and seek have settled.
+    // Gate startup on contiguous prebuffer, after any pending resume seek has settled.
     let overlay = null;
-    let inPlay = false;
+    let inPlay = false, started = false, manualPlay = false;
+    const bornAt = Date.now();
     const removeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } };
     const showOverlay = () => {
       if ((overlay && overlay.isConnected) || !current() || !v.paused || v.error ||
@@ -1639,22 +1648,49 @@
       overlay.type = 'button';
       overlay.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l10-7z"/></svg><span>播放</span>';
       recovery.disarm(token);
-      overlay.onclick = () => { recovery.arm(token); nudge(); };
+      overlay.onclick = () => { manualPlay=true; nudge(); };
       wrap.appendChild(overlay);
       setStatus('', '点「播放」开始观看', '缓存本集', 'saveOffline');
     };
     const nudge = () => {
-      if (!session.allowsPlay() || !v.paused || inPlay || state.directFailed) return;
+      if (!session.allowsPlay() || !v.paused || inPlay || started || state.directFailed) return;
+      const elapsed=Date.now()-bornAt;
+      const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime);
+      const goal=RECOVERY.vodBufferGoal(elapsed,v.duration,v.currentTime);
+      if(!manualPlay&&(v.readyState<2||ahead<goal)){
+        if(elapsed>=3000){
+          const status='正在缓冲 '+ahead.toFixed(1)+' / '+goal.toFixed(1)+' 秒';
+          setPlayerWaiting(status);
+          setStatus('',status+' · 也可点播放提前试播','先播放','vodPlayNow');
+        }
+        if(elapsed>=15000&&ahead===0)setStatus('fail','当前线路还没有缓冲到画面，可等待、重试或手动换线','重试当前线路','reload');
+        return;
+      }
       inPlay = true;
       v.play().then(() => { if (current()) removeOverlay(); }).catch((e) => {
         if (e?.name === 'NotAllowedError') showOverlay();
       }).finally(() => { inPlay = false; });
     };
+    v.dataset.vodPrefill='1';
     v.addEventListener('loadeddata', nudge);
+    v.addEventListener('progress', nudge);
+    v.addEventListener('canplay', nudge);
+    v.addEventListener('seeked', nudge);
+    v.addEventListener('play',()=>{ started=true; delete v.dataset.vodBufferHold; });
     v.addEventListener('timeupdate',()=>{if(current()&&state.verifiedSite===res.site.id&&!v.seeking&&!v.paused)recovery.progressed(token,session.checkpoint());});
     v.addEventListener('playing',()=>recovery.arm(token));
     v.addEventListener('pause',()=>{if(current()&&v.readyState>=2)recovery.disarm(token);});
-    const playTimer = setTimeout(nudge, 2500);
+    const playTimer = setInterval(()=>{
+      if(!current()||v.ended)return;
+      if(!started)nudge();
+      else if(v.dataset.vodBufferHold==='1'&&v.paused){
+        const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime).toFixed(1);
+        setStatus('', '已暂停画面，当前线路前方已缓冲 '+ahead+' 秒。可继续等或点播放', '继续观看', 'vodPlayNow');
+      } else if(stallStart&&!v.paused&&!v.seeking&&Date.now()-stallStart>=3000){
+        const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime).toFixed(1);
+        setStatus('', '当前线路卡顿，前方已缓冲 '+ahead+' 秒。可先缓一会或手动换线', '先缓一会', 'vodBufferHold');
+      }
+    },500);
     let recovered = false;
     const failed = () => {
       if (!current() || state.directFailed) return;
@@ -1664,36 +1700,16 @@
       recovery.fail(token,'fatal');
     };
 
-    // 缓冲监测：短时间反复缓冲，或一次缓冲超 8 秒，就自动换一家更稳的源
-    const bornAt = Date.now();
+    // Once played, HLS continues buffering the same source. Stalls never switch sources.
     const frameRequest=v.requestVideoFrameCallback?.(()=>{if(current())playbackMetric('vod-first-decoded-frame',{elapsedMs:Date.now()-bornAt});});
     let stalls = 0;
     let stallStart = 0;
     let stallAcc = 0;
-    // Keep the recovery accumulators unchanged; only exclude pause overlap from telemetry.
     let metricPauseAt = null;
     let metricPausedMs = 0;
-    let stallTimer = null;
-    let swFired = false;
-    const swOnce = () => {
-      if (swFired || !current() || state.selecting || v.paused) return;
-      const pos = session.checkpoint();
-      if (!pos || !Number.isFinite(pos.at) || pos.at <= 0) return;
-      // HLS can nudge the stuck playhead a fraction of a second. Do not
-      // mistake that for a pending seek to a different part of the video.
-      if (v.seeking && Math.abs(v.currentTime - pos.at) > 1.5) return;
-      swFired = true;
-      recovery.progressed(token,pos);
-      recovery.fail(token,'stall');
-    };
     const beginStall = () => {
       if (!current() || !session.allowsPlay() || v.paused || v.seeking) return;
       if (!stallStart) stallStart = Date.now();
-      if (stallTimer !== null) return;
-      stallTimer = setTimeout(() => {
-        stallTimer = null;
-        if (v.readyState < 3) swOnce();
-      }, 8000);
     };
     const endMetricPause = (now) => {
       if (metricPauseAt === null) return;
@@ -1707,8 +1723,7 @@
         stallAcc += now - stallStart;
         stallStart = 0;
       }
-      clearTimeout(stallTimer);
-      stallTimer = null;
+
     };
     v.addEventListener('waiting', () => { if (v.currentTime > 0.5) stalls++; beginStall(); });
     v.addEventListener('stalled', beginStall);
@@ -1716,19 +1731,14 @@
       if (current() && stallStart && metricPauseAt === null) metricPauseAt = Date.now();
     });
     v.addEventListener('play', () => endMetricPause(Date.now()));
-    v.addEventListener('playing', () => {
-      endStall();
-      const young = Date.now() - bornAt < 180000;
-      if (young && stalls >= 3 && stallAcc > 6000) swOnce();
-    });
+    v.addEventListener('playing',endStall);
     state.mountCleanup = () => {
       active = false;
       disposeControls?.();
       if(frameRequest!==undefined)v.cancelVideoFrameCallback?.(frameRequest);
       endStall();
       if(stalls>0)playbackMetric('vod-buffering',{count:stalls,totalMs:Math.max(0,stallAcc-metricPausedMs)});
-      clearTimeout(stallTimer);
-      clearTimeout(playTimer);
+      clearInterval(playTimer);
       session.dispose();
     };
 
@@ -1778,7 +1788,7 @@
         if (!current() || !data || !data.fatal) return;
         if (!recovered && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
           recovered = true;
-          try { hls.recoverMediaError(); return; } catch (_) { /* fail over */ }
+          try { hls.recoverMediaError(); return; } catch (_) { /* report failure on this line */ }
         }
         failed();
       });
@@ -1788,7 +1798,7 @@
       v.src = res.url;
       nudge();
     } else {
-      setStatus('fail', '这台设备不支持 HLS 直连，转网页线路…');
+      setStatus('fail', '这台设备不支持 HLS 直连，可手动选网页线路');
       failed();
       return;
     }
@@ -1863,8 +1873,7 @@
       held?.release();
       state.directTried[siteId] = true;
       renderSrcChips();
-      if (state.directFailed && state.direct) nextDirect(m, state.direct, ctx);
-      else if (state.direct) setStatus('', '当前线路没切换，仍保留原播放器', '重试换线', 'nextline');
+      if (state.direct) setStatus(state.directFailed?'fail':'', '所选线路无匹配，未切换原线路', '重试原线路', 'reload');
       else setStatus('fail', '这家没有这部片，可以换一家或重试', '重试', 'reload');
       return;
     }
@@ -2035,22 +2044,20 @@
     try { frame.src = url; old.replaceWith(frame); showFrame(); }
     catch { if(recovery)recovery.fail(token);else toast('这条线路地址拼不出来');return; }
     if(recovery){
-      if(SET.get().autoSkip!==false) recovery.arm(token);
-      else state.playTimer=setTimeout(()=>{if(current()&&!state.loaded)setStatus('fail','网页线路未加载，可重试或手动换线','重试','reload');},12000);
+      recovery.arm(token);
       return;
     }
 
     clearTimeout(state.playTimer);
     state.playTimer = setTimeout(() => {
       if (!current() || state.loaded) return;
-      const skip = SET.get().autoSkip !== false;
       const s = $('#pStatus'), mm = $('#pMsg');
       if (s) s.className = 'p-status fail';
-      if (mm) mm.textContent = skip ? '12 秒还没加载出来，正在换下一条线路…' : '这条线路没加载出来，点右边换线路';
+      if (mm) mm.textContent = '这条线路没加载出来，可继续等或手动换线';
       H.set(line, 'fail');
       const dot = $(`#plines .line[data-id="${line.id}"] .h`);
       if (dot) dot.className = 'h fail';
-      if (skip) switchLine(m, 1);
+
     }, 12000);
   }
 
@@ -2257,8 +2264,7 @@
       title = '播放与网络设置';
       body = `<div class="form">
         <div class="sec-t">播放</div>
-        <div class="switch"><div class="t">自动换线<span>12 秒没加载出来就自动切下一条</span></div>
-          <div class="tog ${c.autoSkip !== false ? 'on' : ''}" data-act="tog" data-k="autoSkip"></div></div>
+        <div class="switch"><div class="t">点播手动换线<span>卡顿只提示；直连先缓冲，网页线路由网页自行控制</span></div></div>
         <div class="switch"><div class="t">自动跳过广告<span>片源里夹带的 20 秒左右贴片，播到就跳过去</span></div>
           <div class="tog ${c.skipAds !== false ? 'on' : ''}" data-act="tog" data-k="skipAds"></div></div>
         <div class="switch"><div class="t">打开时探测线路<span>播放前先测一遍哪条通</span></div>
@@ -2376,6 +2382,19 @@
         const nb = nativeBridge();
         if (nb && nb.deleteOffline) nb.deleteOffline(t.dataset.id);
         openPanel('dl');
+        break;
+      }
+      case 'vodBufferHold': {
+        const v=$('#pVideo');
+        if(v?.dataset.vodPrefill==='1'&&state.direct&&!state.directFailed&&!v.ended){
+          v.dataset.vodBufferHold='1';
+          v.pause();
+        }
+        break;
+      }
+      case 'vodPlayNow': {
+        const v=$('#pVideo');
+        if(v?.dataset.vodPrefill==='1'&&state.direct&&!state.directFailed&&state.resume?.allowsPlay())v.play().catch(()=>{});
         break;
       }
       case 'reload': {
