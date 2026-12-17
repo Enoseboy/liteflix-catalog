@@ -1675,7 +1675,7 @@
     const swOnce = () => {
       if (swFired || !current() || state.selecting || v.paused) return;
       const pos = session.checkpoint();
-      if (!pos || pos.at < 8) return;
+      if (!pos || !Number.isFinite(pos.at) || pos.at <= 0) return;
       // HLS can nudge the stuck playhead a fraction of a second. Do not
       // mistake that for a pending seek to a different part of the video.
       if (v.seeking && Math.abs(v.currentTime - pos.at) > 1.5) return;

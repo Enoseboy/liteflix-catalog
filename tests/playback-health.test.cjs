@@ -239,3 +239,43 @@ test('offline HLS waits for video progress as well', () => {
   v.emit('playing'); v.currentTime = 0.25; v.emit('timeupdate');
   assert.match(x.get('pMsg').textContent, /离线播放中/);
 });
+
+function earlyBufferingFixture() {
+  const x = setup();
+  x.state.directAll = [direct('X')];
+  x.mac.resolveOn = async id => direct(id);
+  const v = x.mount('X');
+  Object.assign(v, { paused: false, readyState: 3, videoWidth: 640, videoHeight: 360, currentTime: 2 });
+  v.emit('playing');
+  v.emit('timeupdate');
+  v.currentTime = 2.25;
+  v.emit('timeupdate');
+  assert.equal(x.chipState('X'), 'ok');
+  v.readyState = 2;
+  v.emit('waiting');
+  return { x, v };
+}
+
+test('a confirmed early stall can fail over before 8 seconds of media time', async () => {
+  const {x, v} = earlyBufferingFixture();
+  x.run(7999);
+  assert.equal(x.get('pVideo'), v);
+  x.run(8000);
+  await new Promise(setImmediate);
+  assert.equal(x.state.direct.site.id, 'Y');
+  assert.notEqual(x.get('pVideo'), v);
+  assert.equal(x.get('pVideo').currentTime, 0); // no seek without replacement metadata
+});
+
+test('an early buffering timer does not switch on pause or an unrelated seek', async () => {
+  for (const change of ['pause', 'seek', 'resumed']) {
+    const {x, v} = earlyBufferingFixture();
+    if (change === 'pause') { v.paused = true; v.emit('pause'); }
+    if (change === 'seek') { v.seeking = true; v.currentTime = 45; v.emit('seeking'); }
+    if (change === 'resumed') { v.readyState = 3; v.emit('playing'); }
+    x.run(8000);
+    await new Promise(setImmediate);
+    assert.equal(x.get('pVideo'), v, change);
+    assert.equal(x.state.direct.site.id, 'X', change);
+  }
+});
