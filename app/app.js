@@ -1671,22 +1671,29 @@
         if (e?.name === 'NotAllowedError') showOverlay();
       }).finally(() => { inPlay = false; });
     };
+    const refreshHeldBuffer = () => {
+      if(!current()||!v.paused||v.dataset.vodBufferHold!=='1'||v.ended||state.directFailed)return;
+      const b=RECOVERY.vodHeldBuffer(v.buffered,v.duration,v.currentTime,v.readyState);
+      const text=(b.ready?'缓冲已就绪':'正在缓冲')+' · 已缓冲 '+b.seconds+' 秒。';
+      if(v.dataset.vodHoldLabel===text)return;
+      v.dataset.vodHoldLabel=text;
+      setStatus('',text,'继续观看','vodPlayNow');
+    };
     v.dataset.vodPrefill='1';
+    for(const name of ['pause','progress','canplay','loadeddata'])v.addEventListener(name,refreshHeldBuffer);
     v.addEventListener('loadeddata', nudge);
     v.addEventListener('progress', nudge);
     v.addEventListener('canplay', nudge);
     v.addEventListener('seeked', nudge);
-    v.addEventListener('play',()=>{ started=true; delete v.dataset.vodBufferHold; });
+    v.addEventListener('play',()=>{ started=true; delete v.dataset.vodBufferHold; delete v.dataset.vodHoldLabel; });
     v.addEventListener('timeupdate',()=>{if(current()&&state.verifiedSite===res.site.id&&!v.seeking&&!v.paused)recovery.progressed(token,session.checkpoint());});
     v.addEventListener('playing',()=>recovery.arm(token));
     v.addEventListener('pause',()=>{if(current()&&v.readyState>=2)recovery.disarm(token);});
     const playTimer = setInterval(()=>{
       if(!current()||v.ended)return;
       if(!started)nudge();
-      else if(v.dataset.vodBufferHold==='1'&&v.paused){
-        const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime).toFixed(1);
-        setStatus('', '已暂停画面，当前线路前方已缓冲 '+ahead+' 秒。可继续等或点播放', '继续观看', 'vodPlayNow');
-      } else if(stallStart&&!v.paused&&!v.seeking&&Date.now()-stallStart>=3000){
+      else if(v.dataset.vodBufferHold==='1'&&v.paused)refreshHeldBuffer();
+      else if(stallStart&&!v.paused&&!v.seeking&&Date.now()-stallStart>=3000){
         const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime).toFixed(1);
         setStatus('', '当前线路卡顿，前方已缓冲 '+ahead+' 秒。可先缓一会或手动换线', '先缓一会', 'vodBufferHold');
       }
@@ -1748,6 +1755,7 @@
         backBufferLength: 40
       });
       state.hls = hls;
+      hls.on(window.Hls.Events.BUFFER_APPENDED,refreshHeldBuffer);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
         if (!current()) return;
         buildQuality(m, res, ctx);

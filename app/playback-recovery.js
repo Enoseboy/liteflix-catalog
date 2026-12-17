@@ -20,6 +20,11 @@
     return Number.isFinite(duration)&&Number.isFinite(at)?
       Math.min(target,Math.max(0,Math.round((duration-at)*1000)/1000)):target;
   }
+  function vodHeldBuffer(ranges,duration,at,readyState){
+    const ahead=bufferAhead(ranges,at);
+    const goal=vodBufferGoal(3000,duration,at);
+    return {seconds:ahead.toFixed(1),ready:readyState>=2&&goal>0&&ahead>=goal};
+  }
   function create({mode,events,onStart,onAbandon=()=>{},onWait=()=>{},onMetric=()=>{},
     autoFallback=true,onBlocked=()=>{},
     clock={now:Date.now,set:(...a)=>setTimeout(...a),clear:(id)=>clearTimeout(id)}}) {
@@ -141,6 +146,6 @@
     return {choose,current,arm,disarm,fail,progressed,clearProgress,loadedWeb,hold,release,close,
       retry:()=>active&&wait&&!held?(wait.kind==='blocked'&&attempt?begin(attempt.line,'manual-retry'):again('manual-retry')):undefined};
   }
-  const api={create,bufferAhead,vodBufferGoal};
+  const api={create,bufferAhead,vodBufferGoal,vodHeldBuffer};
   if(typeof module==='object'&&module.exports)module.exports=api;else global.LiteFlixRecovery=api;
 })(typeof window==='undefined'?globalThis:window);
