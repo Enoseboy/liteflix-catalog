@@ -436,7 +436,7 @@
     if (state.tab === 'home') { view.innerHTML = renderHome(); startHeroTimer(); }
     else if (state.tab === 'discover') view.innerHTML = renderDiscover();
     else if (state.tab === 'search') view.innerHTML = renderSearch();
-    else if (state.tab === 'live') view.innerHTML = (liveDirectoryMarkup = renderLive());
+    else if (state.tab === 'live') { view.innerHTML = (liveDirectoryMarkup = renderLive()); syncLiveRefreshStatus(); }
     else view.innerHTML = renderMe();
     $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
     window.scrollTo(0, 0);
@@ -458,18 +458,7 @@
     if ($('#liveplay')?.classList.contains('open')) closeLive();
     state.tab = tab;
     render();
-    if (tab === 'live' && window.LiteFlixLive) {
-      const before = window.LiteFlixLive.list().length;
-      window.LiteFlixLive.refresh(false).then((r) => {
-        if (!r || !r.ok) return;
-        if (state.tab !== 'live') return;
-        patchLiveDirectory($('#view'), renderLive());
-        if ($('#lpSheet')?.classList.contains('on') &&
-            liveGroupView(liveAll(), state.liveSheetGroup).cur !== state.liveSheetGroup) renderLiveSheet();
-        // 拉到新清单且频道数变了就提示一句（缓存命中不提示）
-        if (!r.cached && r.n && r.n !== before) toast('直播频道已更新：' + r.n + ' 个');
-      }).catch(() => {});
-    }
+    if (tab === 'live') refreshLiveDirectory(false);
   }
 
   /* ---------------- 详情 ---------------- */
@@ -2530,6 +2519,7 @@
         openPanel('fb');
         break;
       }
+      case 'lvrefresh': refreshLiveDirectory(true); break;
       case 'lvgroup':
         state.liveGroup = t.dataset.g;
         render();
@@ -2716,7 +2706,7 @@
     const scroll = view.scrollTop, top = window.scrollY, left = window.scrollX;
     view.innerHTML = html;
     liveDirectoryMarkup = html;
-    if (owner && (owner.act === 'live' || owner.act === 'lvgroup')) {
+    if (owner && (owner.act === 'live' || owner.act === 'lvgroup' || owner.act === 'lvrefresh')) {
       const next = Array.from(view.querySelectorAll('button[data-act]')).find(b =>
         b.dataset.act === owner.act && (owner.act === 'live'
           ? b.dataset.channelKey === owner.channelKey : b.dataset.g === owner.g));
@@ -2727,6 +2717,37 @@
     return true;
   }
 
+  let liveDirectoryJob = null, liveRefreshState = '';
+  function liveRefreshText(result, manual) {
+    if (!result?.ok) return manual ? '刷新失败，仍可使用当前清单' : '未能更新，显示当前清单';
+    return result.cached ? '已读取本机清单' : '频道清单已更新';
+  }
+  function syncLiveRefreshStatus() {
+    const label = $('#lvRefreshText'), btn = $('#lvRefreshButton');
+    if (label) label.textContent = liveDirectoryJob ? '正在更新清单…' : liveRefreshState;
+    if (btn) {
+      btn.setAttribute('aria-disabled', String(!!liveDirectoryJob));
+      btn.setAttribute('aria-busy', String(!!liveDirectoryJob));
+    }
+  }
+  function refreshLiveDirectory(force) {
+    if (!window.LiteFlixLive) return;
+    if (liveDirectoryJob) return liveDirectoryJob;
+    const before = liveAll().length;
+    liveDirectoryJob = window.LiteFlixLive.refresh(force).then(r => {
+      liveRefreshState = liveRefreshText(r, force);
+      if (!r?.ok || state.tab !== 'live') return;
+      patchLiveDirectory($('#view'), renderLive());
+      if ($('#lpSheet')?.classList.contains('on') &&
+          liveGroupView(liveAll(), state.liveSheetGroup).cur !== state.liveSheetGroup) renderLiveSheet();
+      if (!force && !r.cached && r.n && r.n !== before) toast('直播频道已更新：' + r.n + ' 个');
+    }).catch(() => { liveRefreshState = liveRefreshText(null, force); }).finally(() => {
+      liveDirectoryJob = null;
+      if (state.tab === 'live') syncLiveRefreshStatus();
+    });
+    syncLiveRefreshStatus();
+    return liveDirectoryJob;
+  }
   function liveGroupView(all, requested) {
     const groups = [...new Set(['全部', ...all.map(c => c.group)])];
     const cur = groups.includes(requested) ? requested : '全部';
@@ -2738,7 +2759,8 @@
     const { groups, cur, rows } = liveGroupView(all, state.liveGroup);
     state.liveGroup = cur;
     return `
-      <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道 · 只收 https</span></div>
+      <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道</span><button type="button" id="lvRefreshButton" class="lv-refresh" data-act="lvrefresh">刷新清单</button></div>
+      <div class="lv-refresh-status" id="lvRefreshText" role="status"></div>
       <div class="lv-groups">${groups.map((g) => `<button data-act="lvgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('')}</div>
       <div class="lv-grid">${rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}" data-channel-key="${esc(JSON.stringify([c.group,c.name]))}">
         <b>${esc(c.name)}</b><span>${esc(c.group)}${c.url ? '' : ' · 仅官网'}</span></button>`).join('') || '<div class="empty">这个分类还没有频道</div>'}</div>`;

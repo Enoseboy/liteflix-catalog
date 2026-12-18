@@ -1,0 +1,5 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');const src=fs.readFileSync(require('node:path').join(__dirname,'../app/app.js'),'utf8').replace(/\r/g,'');
+function run(result,manual){const b=src.match(/  function liveRefreshText\([\s\S]*?\n  \}/);a.ok(b);return vm.runInNewContext('('+b[0].trim()+')')(result,manual)}
+test('catalogue status describes the data, never claims that actual video played',()=>{a.equal(run({ok:true,cached:true},false),'已读取本机清单');a.equal(run({ok:true,n:4},true),'频道清单已更新');a.equal(run({ok:false},true),'刷新失败，仍可使用当前清单');a.equal(run(null,false),'未能更新，显示当前清单')});
+test('manual catalogue refresh is reachable, coalesced and communicated to assistive technology',()=>{a.match(src,/data-act="lvrefresh"/);a.match(src,/case 'lvrefresh':\s*refreshLiveDirectory\(true\)/);a.match(src,/function refreshLiveDirectory\(force\)/);a.match(src,/id="lvRefreshText" role="status"/);a.match(src,/if \(liveDirectoryJob\) return liveDirectoryJob/)});
