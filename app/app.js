@@ -2882,6 +2882,14 @@
     else liveUi(true,true);
   }
 
+  function liveStageLabel(stage) {
+    return ({playing:'正在播',paused:'已暂停',waiting:'缓冲中',retry:'等待重试',ended:'已结束',error:'播放失败'})[stage] || '正在连接';
+  }
+  function setLiveStage(stage) {
+    state.liveStage = stage;
+    const badge = $('#lpGrid button.cur span');
+    if (badge) badge.textContent = liveStageLabel(stage);
+  }
   function renderLiveSheet() {
     const all = liveAll();
     paintedLiveSheet = all;
@@ -2898,7 +2906,7 @@
         const i = all.indexOf(c);
         const on = i === selected;
         return `<button class="lv-card live${on ? ' cur' : ''}" data-act="lch" data-i="${i}">
-          <b>${esc(c.name)}</b><span>${on ? '正在播' : esc(c.group) + (c.url ? '' : ' · 仅官网')}</span></button>`;
+          <b>${esc(c.name)}</b><span>${on ? liveStageLabel(state.liveStage) : esc(c.group) + (c.url ? '' : ' · 仅官网')}</span></button>`;
       }).join('') || '<div class="empty">这个分类还没有频道</div>';
     }
   }
@@ -2955,6 +2963,7 @@
       onWait:({kind,delay})=>{
         if(state.liveRecovery!==flow||!box.classList.contains('open'))return;
         const text=kind==='same-channel'?'直播中断，将重试当前台':'暂时找不到可用直播，联网后会重试';
+        setLiveStage('retry');
         setLiveWaiting(text+'（'+Math.round(delay/1000)+' 秒）');
       }
     });
@@ -2996,6 +3005,7 @@
 
   function renderLiveChannel(i,ch) {
     state.liveSelection = ch;
+    setLiveStage('connecting');
     const n = $('#lpName');
     const m = $('#lpMeta');
     if (n) n.textContent = ch.name;
@@ -3040,11 +3050,13 @@
       });
     };
     v.addEventListener('play',()=>{if(current()){syncLivePlayButton();syncLiveBars();}});
-    v.addEventListener('pause',()=>{if(current()){syncLivePlayButton();syncLiveBars();}});
+    v.addEventListener('pause',()=>{if(current()){setLiveStage('paused');syncLivePlayButton();syncLiveBars();}});
+    v.addEventListener('waiting',()=>{if(current()&&!state.liveUserPaused)setLiveStage('waiting');});
     flow.arm(token);
     observePlayback(v,current,event=>{
-      if(event==='playing'){flow.progressed(token);setLiveWaiting('');}
-      else if(event==='error')flow.fail(token,'fatal');
+      if(event==='playing'){setLiveStage('playing');flow.progressed(token);setLiveWaiting('');}
+      else if(event==='ended')setLiveStage('ended');
+      else if(event==='error'){setLiveStage('error');flow.fail(token,'fatal');}
     });
     if(!(window.Hls&&window.Hls.isSupported())){v.src=url;play();return;}
     const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
@@ -3071,6 +3083,7 @@
     setLiveWaiting('');
     clearTimeout(state.lpUiTimer);
     state.liveSelection = null;
+    state.liveStage = null;
     const sh = $('#lpSheet');
     if (sh) sh.classList.remove('on');
     liveUi(false,false);
