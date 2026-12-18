@@ -18,11 +18,16 @@ PAGE_SIZE, MAX_PAGE, MAX_BODY, MAX_SEEN = 5, 64, 384 * 1024, 4096
 MAX_STATE, MAX_BUDGET = 896 * 1024, 2
 STATE_FILE = "catalog-rotation-v1.json"
 BLENDER = "https://studio.blender.org"
+BLENDER_VIDEO = "https://video.blender.org"
+BLENDER_CHANNEL = "blender_open_movies"
+BLENDER_CHANNEL_API = BLENDER_VIDEO + "/api/v1/video-channels/" + BLENDER_CHANNEL + "/videos"
 LOC = "https://www.loc.gov"
 LOC_COLLECTION = LOC + "/collections/national-screening-room/"
 NASA = "https://images.nasa.gov"
 NASA_API = "https://images-api.nasa.gov/search"
 SOURCES = {
+    "blender-video": {"collection": BLENDER_VIDEO + "/c/" + BLENDER_CHANNEL + "/videos",
+                      "catalog_documentation": "https://docs.joinpeertube.org/api-rest-reference/api/video-channels.html"},
     "blender": {"collection": BLENDER + "/films/"},
     "loc": {"collection": LOC_COLLECTION,
             "rights_policy": LOC_COLLECTION + "about-this-collection/rights-and-access/"},
@@ -30,7 +35,8 @@ SOURCES = {
              "rights_policy": "https://www.nasa.gov/nasa-brand-center/images-and-media/"},
 }
 LANES = (
-    ("blender", "studio-films", ""),
+    ("blender-video", "official-open-movies", ""),
+    ("blender", "studio-films", ""),  # HTML fallback only after eligible structured API failure.
     ("nasa", "earth-documentary", "earth documentary"),
     ("loc", "historical-animation", "animation"),
     ("nasa", "space-documentary", "space documentary"),
@@ -39,9 +45,15 @@ LANES = (
 )
 KEYS = {key for _, key, _ in LANES}
 SLUG = r"[a-z0-9][a-z0-9-]{0,95}"
+UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 LOC_ID = r"[a-z0-9][a-z0-9-_.]{0,99}"
 NASA_ID = r"[A-Za-z0-9][A-Za-z0-9 _().&'+,-]{0,143}"
 OMIT_NASA = re.compile(r"\b(?:trailer|teaser|promo|excerpt|b[\s-]?roll)\b", re.I)
+
+
+OMIT_BLENDER = re.compile(
+    r"\b(?:teaser|trailer|preview|showreel|production log|behind the scenes|making of)\b", re.I)
+FALLBACK_ERRORS = frozenset({"server_error", "network_error", "invalid_catalog_shape"})
 
 
 class SourceError(ValueError):
@@ -111,7 +123,9 @@ def parse_catalog(provider, body, page):
         start = (page - 1) * PAGE_SIZE
         return items[start:start + PAGE_SIZE], len(items), min(PAGE_SIZE, max(0, len(items) - start))
     data = json_object(body)
-    if provider == "loc":
+    if provider == "blender-video":
+        raw, total = data["data"], nonnegative(data["total"])
+    elif provider == "loc":
         raw = data["results"]
         total = nonnegative(data["pagination"]["total"])
     else:
@@ -124,7 +138,29 @@ def parse_catalog(provider, body, page):
     for row in raw:
         if not isinstance(row, dict):
             raise ValueError("invalid metadata item")
-        if provider == "loc":
+        if provider == "blender-video":
+            account, channel, privacy = row["account"], row["channel"], row["privacy"]
+            if not all(isinstance(d, dict) for d in (account, channel, privacy)):
+                raise ValueError("missing publisher identity")
+            ident, title = row.get("uuid"), title_text(row.get("name"))
+            if (row.get("isLocal") is not True or type(privacy.get("id")) is not int or privacy["id"] != 1
+                    or account.get("host") != "video.blender.org" or account.get("name") != "blender"
+                    or channel.get("host") != "video.blender.org" or channel.get("name") != BLENDER_CHANNEL
+                    or not isinstance(ident, str) or not re.fullmatch(UUID4, ident)
+                    or row.get("url") != BLENDER_VIDEO + "/videos/watch/" + ident
+                    or not title or OMIT_BLENDER.search(title)):
+                continue
+            duration = nonnegative(row["duration"])
+            if duration == 0 or row.get("isLive") is True:
+                continue
+            page = BLENDER_VIDEO + "/videos/watch/" + ident
+            # Duration is publisher metadata, not permission or completeness.
+            # A watch page does not declare a reusable movie license.
+            item = candidate(provider, ident, title, page)
+            item["publisher_declared_duration_seconds"] = duration
+            item["catalog_evidence_only"] = True
+            result.append(item)
+        elif provider == "loc":
             # Search API supplies canonical item URL; never follow any response links.
             url = row.get("id")
             match = re.fullmatch(re.escape(LOC) + r"/item/(" + LOC_ID + r")/?", url if isinstance(url, str) else "")
@@ -148,6 +184,9 @@ def parse_catalog(provider, body, page):
 def request_for(provider, query, page):
     if provider == "blender":
         return BLENDER + "/films/", "text/html"
+    if provider == "blender-video":
+        return BLENDER_CHANNEL_API + "?" + urlencode(
+            {"sort": "-publishedAt", "count": PAGE_SIZE, "start": (page - 1) * PAGE_SIZE}), "application/json"
     if provider == "loc":
         return LOC_COLLECTION + "?" + urlencode(
             dict(fo="json", at="results,pagination", q=query, sp=page, c=PAGE_SIZE)), "application/json"
@@ -218,7 +257,7 @@ def id_valid(value):
     if not isinstance(value, str) or ":" not in value:
         return False
     provider, ident = value.split(":", 1)
-    pattern = {"blender": SLUG, "nasa": NASA_ID, "loc": LOC_ID}.get(provider)
+    pattern = {"blender-video": UUID4, "blender": SLUG, "nasa": NASA_ID, "loc": LOC_ID}.get(provider)
     return bool(pattern and re.fullmatch(pattern, ident))
 
 
@@ -240,7 +279,8 @@ def read_state(path):
             or len(seen) != len(set(seen))):
         raise ValueError("invalid checkpoint")
     for value in providers.values():
-        if (not isinstance(value, dict) or set(value) != {"not_before", "failures"}
+        if (not isinstance(value, dict) or set(value) - {"not_before", "failures", "fallback_allowed"}
+                or type(value.get("fallback_allowed", False)) is not bool
                 or nonnegative(value["failures"]) > 8 or nonnegative(value["not_before"]) > 2**53):
             raise ValueError("invalid backoff checkpoint")
     return state
@@ -261,6 +301,13 @@ def rotation(state, budget, now, fetch):
         index = (cursor + offset) % len(LANES)
         provider, lane, query = LANES[index]
         backoff = state["providers"].get(provider, {"not_before": 0, "failures": 0})
+        if provider == "blender":
+            primary = state["providers"].get("blender-video", {})
+            # The fallback is another publisher metadata index, never an
+            # access-control bypass. Do not start with HTML when the API retry is due.
+            if (not primary.get("fallback_allowed", False)
+                    or now >= primary["not_before"]):
+                continue
         if provider in used:
             continue
         if now < backoff["not_before"]:
@@ -282,6 +329,8 @@ def rotation(state, budget, now, fetch):
             prior_failures = backoff["failures"]
             until = now + max(900 * 2**prior_failures, delay, backoff["not_before"] - now)
             state["providers"][provider] = {"not_before": until, "failures": min(8, prior_failures + 1)}
+            if provider == "blender-video":
+                state["providers"][provider]["fallback_allowed"] = reason in FALLBACK_ERRORS
             run.update(result=reason, retry_after_utc=timestamp(until))
             continue
         state["providers"].pop(provider, None)
@@ -297,8 +346,8 @@ def rotation(state, budget, now, fetch):
             recent[ident] = None
             added += 1
             entries.append({**row, "discovered_at_utc": timestamp(now), "lane": lane, "page": page})
-        run.update(result="metadata_ok", total_reported=total, observed=observed,
-                   excluded_metadata=observed - len(rows), duplicate=dupe, new=added)
+        run.update(result="metadata_ok", total_reported=total, total_kind="publisher_catalog_records",
+                   observed=observed, excluded_metadata=observed - len(rows), duplicate=dupe, new=added)
     state["seen"] = list(recent)[-MAX_SEEN:]
     return {"report_kind": "catalog_discovery_review_only", "observed_at_utc": timestamp(now),
             "request_budget": budget, "requests": len(attempts), "providers_cooling_down": n_skipped,

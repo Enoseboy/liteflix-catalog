@@ -5,6 +5,12 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-19] Dot · 结构化找源 V2 与桌面出帧
+- 版本：影子工具 V2；App 版本、main、线上数据、Actions 均不变。
+- 改了：tools/discover_public_catalogs.py、15 项测试、找源交接和正片 QA 报告。
+- 验证：真实 CLI 有效枚举两页 Blender 官方频道，10 条目录记录筛出 5 条待审、0 发布；W256 Chrome 经限量公开媒体抽取实际解码 Wing It! 1080p，拖到 50 秒后继续出帧。
+- 留给下一位：结构化题录不能自证正片授权；继续验证 App 直连 CORS、手机及 TV，未做长播或发版。
+
 ### [2026-12-19] Dot · 正片授权与传输抽测
 - 版本：找源影子 V1 证据轮，不变更 App、源清单、Actions 或发布。
 - 改了：`docs/debug/2026-12-19-official-works-qa.md` 与本条。
