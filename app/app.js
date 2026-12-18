@@ -3104,7 +3104,15 @@
     const old=$('#lvVideo');if(!old)return;
     const v=old.cloneNode(false);old.replaceWith(v);syncLivePlayButton();
     const current=()=>state.liveRecovery===flow&&flow.current(token)&&$('#lvVideo')===v;
-    setLiveWaiting('正在连接直播…');
+    // Keep the overlay in step with observed transport/media stages. A parsed list is not a frame.
+    let step=0,hadPicture=false;
+    const stepText=['正在连接直播…','已收到播放清单，正在获取画面…','已收到媒体数据，正在等待画面…'];
+    const advance=n=>{
+      if(!current()||state.liveUserPaused||state.liveGesture||hadPicture)return;
+      step=Math.max(step,n);setLiveWaiting(stepText[step]);
+    };
+    advance(0);
+    v.addEventListener('loadedmetadata',()=>advance(2));
     const play=()=>{
       if(!current()||state.liveUserPaused)return;
       v.play().catch(e=>{
@@ -3117,10 +3125,14 @@
     };
     v.addEventListener('play',()=>{if(current()){syncLivePlayButton();syncLiveBars();}});
     v.addEventListener('pause',()=>{if(current()){setLiveStage('paused');syncLivePlayButton();syncLiveBars();}});
-    v.addEventListener('waiting',()=>{if(current()&&!state.liveUserPaused)setLiveStage('waiting');});
+    v.addEventListener('waiting',()=>{
+      if(!current()||state.liveUserPaused||state.liveGesture)return;
+      setLiveStage('waiting');
+      setLiveWaiting(hadPicture?'直播缓冲中，正在恢复当前频道…':step===0?'正在等待直播数据…':stepText[step]);
+    });
     flow.arm(token);
     observePlayback(v,current,event=>{
-      if(event==='playing'){setLiveStage('playing');flow.progressed(token);setLiveWaiting('');}
+      if(event==='playing'){setLiveStage('playing');hadPicture=true;flow.progressed(token);setLiveWaiting('');}
       else if(event==='ended')setLiveStage('ended');
       else if(event==='error'){setLiveStage('error');flow.fail(token,'fatal');}
     });
@@ -3128,7 +3140,8 @@
     const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
     state.liveHls=hls;
     hls.on(window.Hls.Events.ERROR,(_,data)=>{if(current()&&data?.fatal)flow.fail(token,'fatal');});
-    hls.on(window.Hls.Events.MANIFEST_PARSED,play);
+    hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{advance(1);play();});
+    hls.on(window.Hls.Events.FRAG_BUFFERED,()=>advance(2));
     hls.loadSource(url);hls.attachMedia(v);
   }
 

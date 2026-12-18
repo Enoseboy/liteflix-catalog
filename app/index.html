@@ -363,7 +363,7 @@ a{color:inherit;text-decoration:none}
 .dp-hud.on{opacity:1}
 /* 横屏：只留画面，头部/线路/选集收起，全屏看 */
 @media (orientation:landscape){
-  #tabbar{display:none}
+  body:has(#player.open, #liveplay.open) #tabbar{display:none}
   #player .p-head,#player .p-body,#player .p-status,#player .dp-q{display:none}
   #player .p-frame{position:fixed;inset:0;aspect-ratio:auto;z-index:1}
 }
