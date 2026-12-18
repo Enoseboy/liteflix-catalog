@@ -425,6 +425,7 @@
   }
 
   /* ---------------- 主渲染 ---------------- */
+  let liveDirectoryMarkup = '';
   function render() {
     const view = $('#view');
     stopHeroTimer();
@@ -435,7 +436,7 @@
     if (state.tab === 'home') { view.innerHTML = renderHome(); startHeroTimer(); }
     else if (state.tab === 'discover') view.innerHTML = renderDiscover();
     else if (state.tab === 'search') view.innerHTML = renderSearch();
-    else if (state.tab === 'live') view.innerHTML = renderLive();
+    else if (state.tab === 'live') view.innerHTML = (liveDirectoryMarkup = renderLive());
     else view.innerHTML = renderMe();
     $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
     window.scrollTo(0, 0);
@@ -461,7 +462,8 @@
       const before = window.LiteFlixLive.list().length;
       window.LiteFlixLive.refresh(false).then((r) => {
         if (!r || !r.ok) return;
-        if (state.tab === 'live') render();
+        if (state.tab !== 'live') return;
+        patchLiveDirectory($('#view'), renderLive());
         // 拉到新清单且频道数变了就提示一句（缓存命中不提示）
         if (!r.cached && r.n && r.n !== before) toast('直播频道已更新：' + r.n + ' 个');
       }).catch(() => {});
@@ -2686,6 +2688,25 @@
     return (window.LiteFlixLive && window.LiteFlixLive.list()) || [];
   }
 
+  // A delayed catalogue response must not throw away a focused card or reset #view scroll.
+  function patchLiveDirectory(view, html) {
+    if (html === liveDirectoryMarkup) return false;
+    const active = document.activeElement;
+    const owner = active && view.contains(active) ? active.dataset : null;
+    const scroll = view.scrollTop, top = window.scrollY, left = window.scrollX;
+    view.innerHTML = html;
+    liveDirectoryMarkup = html;
+    if (owner && (owner.act === 'live' || owner.act === 'lvgroup')) {
+      const next = Array.from(view.querySelectorAll('button[data-act]')).find(b =>
+        b.dataset.act === owner.act && (owner.act === 'live'
+          ? b.dataset.channelKey === owner.channelKey : b.dataset.g === owner.g));
+      (next || view.querySelector('.lv-groups button.on'))?.focus({ preventScroll: true });
+    }
+    view.scrollTop = scroll;
+    if (window.scrollY !== top || window.scrollX !== left) window.scrollTo({ top, left, behavior: 'instant' });
+    return true;
+  }
+
   function renderLive() {
     const all = liveAll();
     const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
@@ -2694,7 +2715,7 @@
     return `
       <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道 · 只收 https</span></div>
       <div class="lv-groups">${groups.map((g) => `<button data-act="lvgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('')}</div>
-      <div class="lv-grid">${rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}">
+      <div class="lv-grid">${rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}" data-channel-key="${esc(JSON.stringify([c.group,c.name]))}">
         <b>${esc(c.name)}</b><span>${esc(c.group)}${c.url ? '' : ' · 仅官网'}</span></button>`).join('') || '<div class="empty">这个分类还没有频道</div>'}</div>`;
   }
 
