@@ -1328,8 +1328,9 @@
       track.setAttribute('aria-valuetext',fmtT(v.currentTime));
     };
 
+    let terminal=false;
     const showSpin = () => {
-      if (spinTimer) return;
+      if (spinTimer || terminal) return;
       spinTimer = setTimeout(() => spin.classList.add('on'), 320);
     };
     const hideSpin = () => {
@@ -1464,12 +1465,14 @@
     listen(v,'seeked',()=>{paint();if(v.readyState>=3)hideSpin();});
     listen(v,'timeupdate',()=>{paint();if(v.readyState>=3)hideSpin();});
     for(const type of ['progress','loadedmetadata','durationchange'])listen(v,type,paint);
-    listen(v,'ended',()=>{syncPP();reveal();});
+    listen(v,'ended',()=>{hideSpin();syncPP();reveal();});
     setChrome(true);syncPP();paint();idle();
-    return ()=>{
+    const stop=()=>{
       disposed=true;cancelTap();clearTimeout(chromeTimer);clearTimeout(cueTimer);hideSpin();
       if(bxR)bxR.onclick=null;if(bxS)bxS.onclick=null;cleanup.forEach(fn=>fn());
     };
+    stop.terminal=()=>{terminal=true;hideSpin();};
+    return stop;
   }
 
   function playbackMetric(event,fields) {
@@ -1707,6 +1710,7 @@
     const failed = () => {
       if (!current() || state.directFailed) return;
       state.directFailed = true;
+      disposeControls?.terminal?.();
       state.verifiedSite = null;
       state.failedSites.add(res.site.id);
       recovery.fail(token,'fatal');
