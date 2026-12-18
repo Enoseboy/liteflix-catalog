@@ -68,6 +68,7 @@
     online: [],
     onlineFor: '',
     liveGroup: '全部',
+    liveEntry: 'all',
     liveCh: null,
     liveHls: null
   };
@@ -2519,6 +2520,10 @@
         openPanel('fb');
         break;
       }
+      case 'lventry':
+        state.liveEntry = t.dataset.g;
+        patchLiveDirectory($('#view'), renderLive()); syncLiveRefreshStatus();
+        break;
       case 'lvrefresh': refreshLiveDirectory(true); break;
       case 'lvgroup':
         state.liveGroup = t.dataset.g;
@@ -2706,7 +2711,7 @@
     const scroll = view.scrollTop, top = window.scrollY, left = window.scrollX;
     view.innerHTML = html;
     liveDirectoryMarkup = html;
-    if (owner && (owner.act === 'live' || owner.act === 'lvgroup' || owner.act === 'lvrefresh')) {
+    if (owner && (owner.act === 'live' || owner.act === 'lvgroup' || owner.act === 'lvrefresh' || owner.act === 'lventry')) {
       const next = Array.from(view.querySelectorAll('button[data-act]')).find(b =>
         b.dataset.act === owner.act && (owner.act === 'live'
           ? b.dataset.channelKey === owner.channelKey : b.dataset.g === owner.g));
@@ -2753,17 +2758,29 @@
     const cur = groups.includes(requested) ? requested : '全部';
     return { groups, cur, rows: cur === '全部' ? all : all.filter(c => c.group === cur) };
   }
+  function liveEntryView(groupRows, requested) {
+    const key = requested === 'direct' || requested === 'page' ? requested : 'all';
+    const direct = groupRows.filter(c => c.url);
+    const page = groupRows.filter(c => !c.url && c.page);
+    return { key, counts: { all: groupRows.length, direct: direct.length, page: page.length },
+      rows: key === 'direct' ? direct : key === 'page' ? page : groupRows };
+  }
   function renderLive() {
     const all = liveAll();
     paintedLiveRows = all;
     const { groups, cur, rows } = liveGroupView(all, state.liveGroup);
     state.liveGroup = cur;
+    const entries = liveEntryView(rows, state.liveEntry);
+    const empty = entries.key === 'direct' ? '本分类没有站内线路，可改选「全部入口」' :
+      entries.key === 'page' ? '本分类没有仅官网的频道' : '这个分类还没有频道';
     return `
       <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道</span><button type="button" id="lvRefreshButton" class="lv-refresh" data-act="lvrefresh">刷新清单</button></div>
       <div class="lv-refresh-status" id="lvRefreshText" role="status"></div>
       <div class="lv-groups">${groups.map((g) => `<button data-act="lvgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('')}</div>
-      <div class="lv-grid">${rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}" data-channel-key="${esc(JSON.stringify([c.group,c.name]))}">
-        <b>${esc(c.name)}</b><span>${esc(c.group)}${c.url ? '' : ' · 仅官网'}</span></button>`).join('') || '<div class="empty">这个分类还没有频道</div>'}</div>`;
+      <div class="lv-entry" role="group" aria-label="直播入口类型">${[['all','全部入口'],['direct','站内线路'],['page','仅官网']].map(([k,label]) =>
+        `<button type="button" data-act="lventry" data-g="${k}" aria-pressed="${entries.key === k}">${label} · ${entries.counts[k]}</button>`).join('')}</div>
+      <div class="lv-grid">${entries.rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}" data-channel-key="${esc(JSON.stringify([c.group,c.name]))}">
+        <b>${esc(c.name)}</b><span>${esc(c.group)} · ${c.url ? '站内线路' : '仅官网'}</span></button>`).join('') || '<div class="empty">' + empty + '</div>'}</div>`;
   }
 
   // 直播播放器外壳：视频铺满整屏（横屏不裁切），控件是浮层，底部是换台面板
