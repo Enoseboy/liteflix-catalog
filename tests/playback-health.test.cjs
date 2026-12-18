@@ -26,6 +26,7 @@ function setup() {
       remove() { nodes.delete(this.id); },
       addEventListener(e, fn) { (listeners[e] ||= []).push(fn); },
       removeEventListener(e, fn) { if (listeners[e]) listeners[e] = listeners[e].filter(f => f !== fn); },
+      dispatchEvent(e) { this.emit(e.type); return true; },
       emit(e) { (listeners[e] || []).forEach(fn => fn({ type: e })); },
       setAttribute: noop, removeAttribute: noop, load: noop, pause: noop,
       play: () => Promise.reject(new Error('NotAllowedError')),
@@ -57,6 +58,7 @@ function setup() {
   }
   const mac = { SITES: [direct('X').site, direct('Y').site], resolve: async () => null, resolveOn: async () => null };
   const sb = {
+    Event: class { constructor(type) { this.type=type; } },
     Hls, LiteFlixMac: mac, LiteFlixSettings: { get: () => ({ autoSkip: true }) },
     LiteFlixStore: { addHistory: noop }, LiteFlixLibrary: { byId: () => media },
     LiteFlixLines: { order: () => lines, urlFor: l => 'about:blank#' + l.id },

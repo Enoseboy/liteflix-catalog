@@ -1639,20 +1639,20 @@
       overlay.type = 'button';
       overlay.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l10-7z"/></svg><span>播放</span>';
       recovery.disarm(token);
-      overlay.onclick = () => { manualPlay=true; nudge(); };
+      overlay.onclick = requestPlayNow;
       wrap.appendChild(overlay);
       setStatus('', '点「播放」开始观看', '缓存本集', 'saveOffline');
     };
     const nudge = () => {
-      if (!session.allowsPlay() || !v.paused || inPlay || started || state.directFailed) return;
+      if (!current() || !session.allowsPlay() || !v.paused || inPlay || started || state.directFailed || v.error) return;
       const elapsed=Date.now()-bornAt;
       const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime);
       const goal=RECOVERY.vodBufferGoal(elapsed,v.duration,v.currentTime);
-      if(!manualPlay&&(v.readyState<2||ahead<goal)){
+      if(v.readyState<2||(!manualPlay&&ahead<goal)){
         if(elapsed>=3000){
           const status='正在缓冲 '+ahead.toFixed(1)+' / '+goal.toFixed(1)+' 秒';
-          setPlayerWaiting(status);
-          setStatus('',status+' · 也可点播放提前试播','先播放','vodPlayNow');
+          if(!manualPlay)setPlayerWaiting(status);
+          if(!manualPlay)setStatus('',status+' · 也可点播放提前试播','先播放','vodPlayNow');
         }
         if(elapsed>=15000&&ahead===0)setStatus('fail','当前线路还没有缓冲到画面，可等待、重试或手动换线','重试当前线路','reload');
         return;
@@ -1662,6 +1662,20 @@
         if (e?.name === 'NotAllowedError') showOverlay();
       }).finally(() => { inPlay = false; });
     };
+    const requestPlayNow = () => {
+      if (!current() || state.directFailed || v.error || v.ended || !v.paused) return;
+      if (started) {
+        if (session.allowsPlay()) v.play().catch(()=>{});
+        return;
+      }
+      manualPlay = true;
+      if (!session.allowsPlay() || v.readyState < 2) {
+        setStatus('', '已请求先播放，等画面就绪会在原线路开始', '等待画面', 'vodPlayNow');
+      }
+      nudge();
+    };
+    v.addEventListener('liteflix-vod-play-now',requestPlayNow);
+
     const refreshHeldBuffer = () => {
       if(!current()||!v.paused||v.dataset.vodBufferHold!=='1'||v.ended||state.directFailed)return;
       const b=RECOVERY.vodHeldBuffer(v.buffered,v.duration,v.currentTime,v.readyState);
@@ -1733,6 +1747,7 @@
     state.mountCleanup = () => {
       active = false;
       disposeControls?.();
+      v.removeEventListener('liteflix-vod-play-now',requestPlayNow);
       if(frameRequest!==undefined)v.cancelVideoFrameCallback?.(frameRequest);
       endStall();
       if(stalls>0)playbackMetric('vod-buffering',{count:stalls,totalMs:Math.max(0,stallAcc-metricPausedMs)});
@@ -2393,7 +2408,7 @@
       }
       case 'vodPlayNow': {
         const v=$('#pVideo');
-        if(v?.dataset.vodPrefill==='1'&&state.direct&&!state.directFailed&&state.resume?.allowsPlay())v.play().catch(()=>{});
+        if(v?.dataset.vodPrefill==='1'&&state.direct&&!state.directFailed)v.dispatchEvent(new Event('liteflix-vod-play-now'));
         break;
       }
       case 'reload': {

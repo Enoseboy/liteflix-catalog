@@ -12,11 +12,11 @@ function driver(){
     let now=1000,serial=0;
     const timers=new Map(), events=new Map(), metrics=[],fails=[];
     const v={paused:false,seeking:false,readyState:2,currentTime:12,
-        addEventListener(k,f){if(!events.has(k)) events.set(k,[]);events.get(k).push(f)}};
+        removeEventListener(){}, addEventListener(k,f){if(!events.has(k)) events.set(k,[]);events.get(k).push(f)}};
     const state={};
     runInNewContext(code.slice(start,end),{
         Date:{now:()=>now}, v, state, bornAt:0, clearInterval:()=>{},
-        Math, Number, active:true, disposeControls:null, playTimer:null, current:()=>true, token:1,
+        Math, Number, active:true, requestPlayNow:()=>{}, disposeControls:null, playTimer:null, current:()=>true, token:1,
         recovery:{progressed:()=>{},fail:(_,why)=>fails.push({why,at:now})},
         session:{checkpoint:()=>({at:12}),allowsPlay:()=>!v.paused,dispose:()=>{}},
         playbackMetric:(key,x)=>metrics.push({key,count:x.count,totalMs:x.totalMs}),
