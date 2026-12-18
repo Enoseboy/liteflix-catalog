@@ -730,18 +730,26 @@
     return 'unknown';
   }
 
+  function vodChipLabel(siteId, hit, currentId) {
+    if (state.failedSites.has(siteId)) return '播放失败';
+    if (currentId === siteId && state.verifiedSite === siteId) return '已确认播放';
+    if (hit) return currentId === siteId ? '待确认播放' : '匹配待播';
+    return state.directTried[siteId] ? '无匹配' : '待解析';
+  }
+
   function renderSrcChips() {
     const box = $('#psrc');
     if (!box) return;
     const cur = state.direct ? state.direct.site.id : null;
     box.innerHTML = MAC.SITES.map((s) => {
       const hit = (state.directAll || []).find((r) => r.site.id === s.id);
-      const miss = !hit && state.directTried[s.id];
-      return `<button class="line ${s.id === cur ? 'on' : ''}" data-act="src" data-id="${s.id}">
-        <b>${esc(s.name)}</b><div class="sub"><span class="h ${chipState(s.id)}"></span>
-        <span class="q">${state.failedSites.has(s.id) ? '播放失败' : hit ? esc(String(hit.label || '直连').slice(0, 7)) : miss ? '无匹配' : '待解析'}</span></div></button>`;
+      const status = vodChipLabel(s.id, hit, cur);
+      const detail = hit?.label ? ' · ' + String(hit.label).slice(0, 12) : '';
+      return `<button class="line ${s.id === cur ? 'on' : ''}" data-act="src" data-id="${esc(s.id)}" aria-label="${esc(s.name + '，' + status + detail)}">
+        <b>${esc(s.name)}</b><div class="sub"><span class="h ${chipState(s.id)}" aria-hidden="true"></span>
+        <span class="q">${status}</span></div></button>`;
     }).join('') + `<button class="line" data-act="webfirst"><b>网页线路</b>
-      <div class="sub"><span class="h unknown"></span><span class="q">兜底</span></div></button>`;
+      <div class="sub"><span class="h unknown" aria-hidden="true"></span><span class="q">网页播放</span></div></button>`;
   }
 
   async function startDirect(m, ctx, lines) {
