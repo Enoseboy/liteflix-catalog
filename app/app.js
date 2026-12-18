@@ -1350,12 +1350,13 @@
 
     // 点进度条任意位置跳转
     const canSeek = () => !disposed&&!terminal&&!v.error&&allowToggle();
+    const clampSeek = (d, at) => Math.max(0, Math.min(d - Math.min(.5, d * .01 + (d>=5?.02:0)), at));
     const seekAt = (clientX) => {
       if(!canSeek())return;
       const r = track.getBoundingClientRect();
       const d = durOf();
       const ratio = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
-      if (d) v.currentTime = ratio * d;
+      if (d) v.currentTime = clampSeek(d, ratio * d);
       return ratio;
     };
     listen(track,'pointerdown',e=>{
@@ -1376,7 +1377,7 @@
       if(!canSeek()||!d||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
       e.preventDefault();cancelTap();reveal();
       const at=e.key==='Home'?0:e.key==='End'?d:v.currentTime+(e.key==='ArrowLeft'?-5:5);
-      v.currentTime=Math.min(d,Math.max(0,at));paint();
+      v.currentTime=clampSeek(d,at);paint();
     });
 
     const nat = window.LiteFlixNative;
@@ -1425,7 +1426,7 @@
         if(!canSeek())return;
         const d = durOf();
         if (!d) return;
-        sw.to = Math.max(0, Math.min(d - 0.5, sw.t0 + (dx / w) * 90));
+        sw.to = clampSeek(d, sw.t0 + (dx / w) * 90);
         const diff = sw.to - sw.t0;
         hud.textContent = (diff >= 0 ? '快进 +' : '快退 -') + fmtT(Math.abs(diff)) + '  →  ' + fmtT(sw.to);
         hud.classList.add('on');
