@@ -737,9 +737,18 @@
     return state.directTried[siteId] ? '无匹配' : '待解析';
   }
 
+  function restoreSourceFocus(box, focused) {
+    if (!focused) return;
+    const next = Array.from(box.querySelectorAll('button[data-act]')).find(
+      button => button.dataset.act === focused.act && button.dataset.id === focused.id);
+    next?.focus({preventScroll:true});
+  }
+
   function renderSrcChips() {
     const box = $('#psrc');
     if (!box) return;
+    const active = document.activeElement;
+    const focused = active && box.contains?.(active) && active.dataset ? {act:active.dataset.act,id:active.dataset.id} : null;
     const cur = state.direct ? state.direct.site.id : null;
     box.innerHTML = MAC.SITES.map((s) => {
       const hit = (state.directAll || []).find((r) => r.site.id === s.id);
@@ -750,6 +759,7 @@
         <span class="q">${status}</span></div></button>`;
     }).join('') + `<button class="line" data-act="webfirst"><b>网页线路</b>
       <div class="sub"><span class="h unknown" aria-hidden="true"></span><span class="q">网页播放</span></div></button>`;
+    restoreSourceFocus(box,focused);
   }
 
   async function startDirect(m, ctx, lines) {
