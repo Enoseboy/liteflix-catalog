@@ -2533,7 +2533,7 @@
         render();
         break;
       case 'live':
-        openLive(Number(t.dataset.i));
+        pickPaintedLive(paintedLiveRows, Number(t.dataset.i), false);
         break;
       case 'lclose': closeLive(); break;
       case 'ltoggle': {
@@ -2549,30 +2549,29 @@
       case 'lfs': toggleLiveFull(); break;
       case 'lgroup': state.liveSheetGroup = t.dataset.g; renderLiveSheet(); break;
       case 'lch': {
-        const i = Number(t.dataset.i);
-        if (liveAll()[i]?.url) liveSheet(false);
-        openLive(i);
+        pickPaintedLive(paintedLiveSheet, Number(t.dataset.i), true);
         break;
       }
       case 'lretry': {
         const all = liveAll();
-        const ch = all[state.liveCh];
+        const selected = locateLiveChannel(all, state.liveSelection);
+        if (selected < 0) { liveSheet(true); toast('频道已变更，请重新选择'); break; }
         if(state.liveGesture){state.liveGesture();break;}
-        if(ch&&state.liveRecovery?.retry()===undefined)openLive(state.liveCh);
+        if(state.liveRecovery?.retry()===undefined) openLive(selected);
         break;
       }
       case 'lprev': {
-        const i = stepStream(Number(state.liveCh), -1);
+        const i = stepStream(locateLiveChannel(liveAll(), state.liveSelection), -1);
         if (i >= 0) openLive(i);
         break;
       }
       case 'lnext': {
-        const i = stepStream(Number(state.liveCh), 1);
+        const i = stepStream(locateLiveChannel(liveAll(), state.liveSelection), 1);
         if (i >= 0) openLive(i);
         break;
       }
       case 'lpage': {
-        const ch = liveAll()[state.liveCh];
+        const all = liveAll(), ch = all[locateLiveChannel(all, state.liveSelection)];
         if (ch && ch.page) openExternal(ch.page);
         break;
       }
@@ -2684,6 +2683,25 @@
 
 
   /* ---------------- 直播 ---------------- */
+  // Catalogue refresh can reorder, remove or rename rows while the player / picker is open.
+  let paintedLiveRows = [], paintedLiveSheet = [];
+  function liveKeyOf(c) {
+    return c && JSON.stringify([c.group, c.name]);
+  }
+  function locateLiveChannel(all, previous) {
+    if (!previous) return -1;
+    const key = liveKeyOf(previous), candidates = [];
+    all.forEach((ch,i) => { if (liveKeyOf(ch) === key) candidates.push(i); });
+    if (candidates.length === 1) return candidates[0];
+    const match = candidates.filter(i => (all[i].url || '') === (previous.url || '') && (all[i].page || '') === (previous.page || ''));
+    return match.length === 1 ? match[0] : -1;
+  }
+  function pickPaintedLive(rows, index, sheet) {
+    const all = liveAll(), selected = locateLiveChannel(all, rows[index]);
+    if (selected < 0) { if (sheet) renderLiveSheet(); toast('频道清单已更新，请重新选择'); return; }
+    if (sheet && all[selected].url) liveSheet(false);
+    openLive(selected);
+  }
   function liveAll() {
     return (window.LiteFlixLive && window.LiteFlixLive.list()) || [];
   }
@@ -2709,6 +2727,7 @@
 
   function renderLive() {
     const all = liveAll();
+    paintedLiveRows = all;
     const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
     const cur = state.liveGroup || '全部';
     const rows = all.filter((c) => cur === '全部' || c.group === cur);
@@ -2865,6 +2884,8 @@
 
   function renderLiveSheet() {
     const all = liveAll();
+    paintedLiveSheet = all;
+    const selected = locateLiveChannel(all, state.liveSelection);
     const cur = state.liveSheetGroup || '全部';
     const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
     const gb = $('#lpGroups');
@@ -2875,7 +2896,7 @@
     if (grid) {
       grid.innerHTML = all.filter((c) => cur === '全部' || c.group === cur).map((c) => {
         const i = all.indexOf(c);
-        const on = i === Number(state.liveCh);
+        const on = i === selected;
         return `<button class="lv-card live${on ? ' cur' : ''}" data-act="lch" data-i="${i}">
           <b>${esc(c.name)}</b><span>${on ? '正在播' : esc(c.group) + (c.url ? '' : ' · 仅官网')}</span></button>`;
       }).join('') || '<div class="empty">这个分类还没有频道</div>';
@@ -2945,6 +2966,7 @@
   // 自动换台和上下台只选择可站内播放的频道。
   function stepStream(i, dir) {
     const all = liveAll();
+    if (i < 0) { liveSheet(true); toast('频道已变更，请重新选择'); return -1; }
     for (let k = 1; k <= all.length; k++) {
       const j = (i + dir * k + all.length * k) % all.length;
       if (all[j] && all[j].url) return j;
@@ -2973,7 +2995,7 @@
   }
 
   function renderLiveChannel(i,ch) {
-    state.liveCh = i;
+    state.liveSelection = ch;
     const n = $('#lpName');
     const m = $('#lpMeta');
     if (n) n.textContent = ch.name;
@@ -3048,7 +3070,7 @@
     destroyLive();
     setLiveWaiting('');
     clearTimeout(state.lpUiTimer);
-    state.liveCh = null;
+    state.liveSelection = null;
     const sh = $('#lpSheet');
     if (sh) sh.classList.remove('on');
     liveUi(false,false);
