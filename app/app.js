@@ -2985,8 +2985,7 @@
     const box = buildLiveShell();
     stopLiveRecovery();
     box.classList.add('open');
-    const order=all.slice(i).concat(all.slice(0,i));
-    const choices=order.map((channel,j)=>({key:'live:'+((i+j)%all.length),kind:'live',index:(i+j)%all.length,channel})).filter(x=>x.channel.url);
+    const choices = liveRouteChoices(all, i);
     if(!choices.length)return;
     const flow=RECOVERY.create({mode:'live',events:window,onMetric:x=>playbackMetric('live',x),
       onStart:({token,line})=>{
@@ -2996,7 +2995,7 @@
       onAbandon:destroyLive,
       onWait:({kind,delay})=>{
         if(state.liveRecovery!==flow||!box.classList.contains('open'))return;
-        const text=kind==='same-channel'?'直播中断，将重试当前台':'暂时找不到可用直播，联网后会重试';
+        const text=kind==='same-channel'?'直播中断，将重试当前台':'本频道暂无可用线路，将继续重试；也可手动换台';
         setLiveStage('retry');
         setLiveWaiting(text+'（'+Math.round(delay/1000)+' 秒）');
       }
@@ -3006,7 +3005,23 @@
     syncLiveBars();
   }
 
-  // 自动换台和上下台只选择可站内播放的频道。
+  // The next station in the guide is not an alternate route for the current programme.
+  // With no canonical ID in live.json, require the same official page, group and display name.
+  function liveRouteChoices(all, index) {
+    const selected = all[index], choices = [], seen = new Set();
+    if (!selected?.url) return choices;
+    for (let offset = 0; offset < all.length; offset++) {
+      const i = (index + offset) % all.length, channel = all[i];
+      if (!channel?.url || seen.has(channel.url)) continue;
+      if (offset && !(selected.page && selected.page === channel.page &&
+          selected.group === channel.group && selected.name === channel.name)) continue;
+      seen.add(channel.url);
+      choices.push({ key: 'live:' + i, kind: 'live', index: i, channel });
+    }
+    return choices;
+  }
+
+  // 用户主动按上下台时，跳过仅官网的条目。
   function stepStream(i, dir) {
     const all = liveAll();
     if (i < 0) { liveSheet(true); toast('频道已变更，请重新选择'); return -1; }
