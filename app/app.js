@@ -1349,7 +1349,9 @@
     };
 
     // 点进度条任意位置跳转
+    const canSeek = () => !disposed&&!terminal&&!v.error&&allowToggle();
     const seekAt = (clientX) => {
+      if(!canSeek())return;
       const r = track.getBoundingClientRect();
       const d = durOf();
       const ratio = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
@@ -1371,7 +1373,7 @@
     });
     listen(track,'keydown',e=>{
       const d=durOf();
-      if(!d||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      if(!canSeek()||!d||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
       e.preventDefault();cancelTap();reveal();
       const at=e.key==='Home'?0:e.key==='End'?d:v.currentTime+(e.key==='ArrowLeft'?-5:5);
       v.currentTime=Math.min(d,Math.max(0,at));paint();
@@ -1420,6 +1422,7 @@
       const w = Math.max(320, wrap.clientWidth);
       const h = Math.max(240, wrap.clientHeight);
       if (sw.axis === 'x') {
+        if(!canSeek())return;
         const d = durOf();
         if (!d) return;
         sw.to = Math.max(0, Math.min(d - 0.5, sw.t0 + (dx / w) * 90));
@@ -1445,7 +1448,7 @@
       press=null;hud.classList.remove('on');
       const brief=e.type==='pointerup'&&!sw.axis&&performance.now()-sw.at<500&&
         Math.abs(e.clientX-sw.x)<12&&Math.abs(e.clientY-sw.y)<12;
-      if(e.type==='pointerup'&&sw.axis==='x'&&Number.isFinite(sw.to))v.currentTime=sw.to;
+      if(e.type==='pointerup'&&sw.axis==='x'&&Number.isFinite(sw.to)&&canSeek())v.currentTime=sw.to;
       if(brief&&sw.sheet){cancelTap();closeSheets(wrap);reveal();}
       else if(brief)tap(e);
       else{cancelTap();idle();}
