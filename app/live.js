@@ -77,9 +77,16 @@
     return out;
   }
 
-  async function refresh(force) {
+  let inFlight = null;
+  function refresh(force) {
+    if (inFlight) return inFlight;
     const c = readCache();
-    if (!force && c && Date.now() - Number(c.at || 0) < TTL) return { ok: true, cached: true, n: c.channels.length };
+    if (!force && c && Date.now() - Number(c.at || 0) < TTL) return Promise.resolve({ ok: true, cached: true, n: c.channels.length });
+    inFlight = fetchCatalog().finally(() => { inFlight = null; });
+    return inFlight;
+  }
+
+  async function fetchCatalog() {
     for (const url of REMOTE) {
       try {
         // 带小时级 cache-buster：raw / 加速节点会把「文件还不存在时」的 404 缓存很久，
@@ -88,14 +95,15 @@
         const full = url + (url.indexOf('?') >= 0 ? '&' : '?') + bust;
         const ctl = new AbortController();
         const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* */ } }, 8000);
-        let res;
+        let body;
         try {
-          res = await fetch(full, { signal: ctl.signal });
+          const res = await fetch(full, { signal: ctl.signal });
+          if (!res.ok) continue;
+          // A mirror can send headers and then stall, so keep the abort armed until the body is parsed.
+          body = await res.json();
         } finally {
           clearTimeout(timer);
         }
-        if (!res.ok) continue;
-        const body = await res.json();
         const chs = clean(body && body.channels);
         if (chs.length) {
           saveCache({ at: Date.now(), version: body.version || '', channels: chs });
