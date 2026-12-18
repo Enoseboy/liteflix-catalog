@@ -1,0 +1,6 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),src=fs.readFileSync(require('node:path').join(__dirname,'../app/app.js'),'utf8').replace(/\r/g,'');
+function run(s){const block=src.match(/  function liveGroupView\([\s\S]*?\n  \}/);a.ok(block,'catalogue filters use a shared bounded option list');return vm.runInNewContext('('+block[0].trim()+')')(s[0],s[1])}
+const sample=[{group:'Other',name:'A'},{group:'Other',name:'B'},{group:'全部',name:'C'},{group:'News',name:'D'}];
+test('a retired or missing filter falls back to all rows; a surviving filter stays selected',()=>{for(const k of ['retired','',undefined]){const x=run([sample,k]);a.equal(x.cur,'全部');a.deepEqual(Array.from(x.groups),['全部','Other','News']);a.equal(x.rows.length,4)}const x=run([sample,'News']);a.equal(x.cur,'News');a.deepEqual(Array.from(x.rows,v=>v.name),['D']);});
+test('an empty directory still has one fallback; home and player both normalise stale selection',()=>{const x=run([[],'expired']);a.equal(x.cur,'全部');a.equal(x.rows.length,0);a.match(src,/liveGroupView\(all, state\.liveGroup\)/);a.match(src,/liveGroupView\(all, state\.liveSheetGroup\)/);});

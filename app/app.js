@@ -68,6 +68,7 @@
     online: [],
     onlineFor: '',
     liveGroup: '全部',
+    liveEntry: 'all',
     liveCh: null,
     liveHls: null
   };
@@ -425,6 +426,7 @@
   }
 
   /* ---------------- 主渲染 ---------------- */
+  let liveDirectoryMarkup = '';
   function render() {
     const view = $('#view');
     stopHeroTimer();
@@ -435,7 +437,7 @@
     if (state.tab === 'home') { view.innerHTML = renderHome(); startHeroTimer(); }
     else if (state.tab === 'discover') view.innerHTML = renderDiscover();
     else if (state.tab === 'search') view.innerHTML = renderSearch();
-    else if (state.tab === 'live') view.innerHTML = renderLive();
+    else if (state.tab === 'live') { view.innerHTML = (liveDirectoryMarkup = renderLive()); syncLiveRefreshStatus(); }
     else view.innerHTML = renderMe();
     $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
     window.scrollTo(0, 0);
@@ -457,15 +459,7 @@
     if ($('#liveplay')?.classList.contains('open')) closeLive();
     state.tab = tab;
     render();
-    if (tab === 'live' && window.LiteFlixLive) {
-      const before = window.LiteFlixLive.list().length;
-      window.LiteFlixLive.refresh(false).then((r) => {
-        if (!r || !r.ok) return;
-        if (state.tab === 'live') render();
-        // 拉到新清单且频道数变了就提示一句（缓存命中不提示）
-        if (!r.cached && r.n && r.n !== before) toast('直播频道已更新：' + r.n + ' 个');
-      }).catch(() => {});
-    }
+    if (tab === 'live') refreshLiveDirectory(false);
   }
 
   /* ---------------- 详情 ---------------- */
@@ -2526,12 +2520,17 @@
         openPanel('fb');
         break;
       }
+      case 'lventry':
+        state.liveEntry = t.dataset.g;
+        patchLiveDirectory($('#view'), renderLive()); syncLiveRefreshStatus();
+        break;
+      case 'lvrefresh': refreshLiveDirectory(true); break;
       case 'lvgroup':
         state.liveGroup = t.dataset.g;
         render();
         break;
       case 'live':
-        openLive(Number(t.dataset.i));
+        pickPaintedLive(paintedLiveRows, Number(t.dataset.i), false);
         break;
       case 'lclose': closeLive(); break;
       case 'ltoggle': {
@@ -2547,30 +2546,29 @@
       case 'lfs': toggleLiveFull(); break;
       case 'lgroup': state.liveSheetGroup = t.dataset.g; renderLiveSheet(); break;
       case 'lch': {
-        const i = Number(t.dataset.i);
-        if (liveAll()[i]?.url) liveSheet(false);
-        openLive(i);
+        pickPaintedLive(paintedLiveSheet, Number(t.dataset.i), true);
         break;
       }
       case 'lretry': {
         const all = liveAll();
-        const ch = all[state.liveCh];
+        const selected = locateLiveChannel(all, state.liveSelection);
+        if (selected < 0) { liveSheet(true); toast('频道已变更，请重新选择'); break; }
         if(state.liveGesture){state.liveGesture();break;}
-        if(ch&&state.liveRecovery?.retry()===undefined)openLive(state.liveCh);
+        if(state.liveRecovery?.retry()===undefined) openLive(selected);
         break;
       }
       case 'lprev': {
-        const i = stepStream(Number(state.liveCh), -1);
+        const i = stepStream(locateLiveChannel(liveAll(), state.liveSelection), -1);
         if (i >= 0) openLive(i);
         break;
       }
       case 'lnext': {
-        const i = stepStream(Number(state.liveCh), 1);
+        const i = stepStream(locateLiveChannel(liveAll(), state.liveSelection), 1);
         if (i >= 0) openLive(i);
         break;
       }
       case 'lpage': {
-        const ch = liveAll()[state.liveCh];
+        const all = liveAll(), ch = all[locateLiveChannel(all, state.liveSelection)];
         if (ch && ch.page) openExternal(ch.page);
         break;
       }
@@ -2682,20 +2680,107 @@
 
 
   /* ---------------- 直播 ---------------- */
+  // Catalogue refresh can reorder, remove or rename rows while the player / picker is open.
+  let paintedLiveRows = [], paintedLiveSheet = [];
+  function liveKeyOf(c) {
+    return c && JSON.stringify([c.group, c.name]);
+  }
+  function locateLiveChannel(all, previous) {
+    if (!previous) return -1;
+    const key = liveKeyOf(previous), candidates = [];
+    all.forEach((ch,i) => { if (liveKeyOf(ch) === key) candidates.push(i); });
+    if (candidates.length === 1) return candidates[0];
+    const match = candidates.filter(i => (all[i].url || '') === (previous.url || '') && (all[i].page || '') === (previous.page || ''));
+    return match.length === 1 ? match[0] : -1;
+  }
+  function pickPaintedLive(rows, index, sheet) {
+    const all = liveAll(), selected = locateLiveChannel(all, rows[index]);
+    if (selected < 0) { if (sheet) renderLiveSheet(); toast('频道清单已更新，请重新选择'); return; }
+    if (sheet && all[selected].url) liveSheet(false);
+    openLive(selected);
+  }
   function liveAll() {
     return (window.LiteFlixLive && window.LiteFlixLive.list()) || [];
   }
 
+  // A delayed catalogue response must not throw away a focused card or reset #view scroll.
+  function patchLiveDirectory(view, html) {
+    if (html === liveDirectoryMarkup) return false;
+    const active = document.activeElement;
+    const owner = active && view.contains(active) ? active.dataset : null;
+    const scroll = view.scrollTop, top = window.scrollY, left = window.scrollX;
+    view.innerHTML = html;
+    liveDirectoryMarkup = html;
+    if (owner && (owner.act === 'live' || owner.act === 'lvgroup' || owner.act === 'lvrefresh' || owner.act === 'lventry')) {
+      const next = Array.from(view.querySelectorAll('button[data-act]')).find(b =>
+        b.dataset.act === owner.act && (owner.act === 'live'
+          ? b.dataset.channelKey === owner.channelKey : b.dataset.g === owner.g));
+      (next || view.querySelector('.lv-groups button.on'))?.focus({ preventScroll: true });
+    }
+    view.scrollTop = scroll;
+    if (window.scrollY !== top || window.scrollX !== left) window.scrollTo({ top, left, behavior: 'instant' });
+    return true;
+  }
+
+  let liveDirectoryJob = null, liveRefreshState = '';
+  function liveRefreshText(result, manual) {
+    if (!result?.ok) return manual ? '刷新失败，仍可使用当前清单' : '未能更新，显示当前清单';
+    return result.cached ? '已读取本机清单' : '频道清单已更新';
+  }
+  function syncLiveRefreshStatus() {
+    const label = $('#lvRefreshText'), btn = $('#lvRefreshButton');
+    if (label) label.textContent = liveDirectoryJob ? '正在更新清单…' : liveRefreshState;
+    if (btn) {
+      btn.setAttribute('aria-disabled', String(!!liveDirectoryJob));
+      btn.setAttribute('aria-busy', String(!!liveDirectoryJob));
+    }
+  }
+  function refreshLiveDirectory(force) {
+    if (!window.LiteFlixLive) return;
+    if (liveDirectoryJob) return liveDirectoryJob;
+    const before = liveAll().length;
+    liveDirectoryJob = window.LiteFlixLive.refresh(force).then(r => {
+      liveRefreshState = liveRefreshText(r, force);
+      if (!r?.ok || state.tab !== 'live') return;
+      patchLiveDirectory($('#view'), renderLive());
+      if ($('#lpSheet')?.classList.contains('on') &&
+          liveGroupView(liveAll(), state.liveSheetGroup).cur !== state.liveSheetGroup) renderLiveSheet();
+      if (!force && !r.cached && r.n && r.n !== before) toast('直播频道已更新：' + r.n + ' 个');
+    }).catch(() => { liveRefreshState = liveRefreshText(null, force); }).finally(() => {
+      liveDirectoryJob = null;
+      if (state.tab === 'live') syncLiveRefreshStatus();
+    });
+    syncLiveRefreshStatus();
+    return liveDirectoryJob;
+  }
+  function liveGroupView(all, requested) {
+    const groups = [...new Set(['全部', ...all.map(c => c.group)])];
+    const cur = groups.includes(requested) ? requested : '全部';
+    return { groups, cur, rows: cur === '全部' ? all : all.filter(c => c.group === cur) };
+  }
+  function liveEntryView(groupRows, requested) {
+    const key = requested === 'direct' || requested === 'page' ? requested : 'all';
+    const direct = groupRows.filter(c => c.url);
+    const page = groupRows.filter(c => !c.url && c.page);
+    return { key, counts: { all: groupRows.length, direct: direct.length, page: page.length },
+      rows: key === 'direct' ? direct : key === 'page' ? page : groupRows };
+  }
   function renderLive() {
     const all = liveAll();
-    const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
-    const cur = state.liveGroup || '全部';
-    const rows = all.filter((c) => cur === '全部' || c.group === cur);
+    paintedLiveRows = all;
+    const { groups, cur, rows } = liveGroupView(all, state.liveGroup);
+    state.liveGroup = cur;
+    const entries = liveEntryView(rows, state.liveEntry);
+    const empty = entries.key === 'direct' ? '本分类没有站内线路，可改选「全部入口」' :
+      entries.key === 'page' ? '本分类没有仅官网的频道' : '这个分类还没有频道';
     return `
-      <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道 · 只收 https</span></div>
+      <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道</span><button type="button" id="lvRefreshButton" class="lv-refresh" data-act="lvrefresh">刷新清单</button></div>
+      <div class="lv-refresh-status" id="lvRefreshText" role="status"></div>
       <div class="lv-groups">${groups.map((g) => `<button data-act="lvgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('')}</div>
-      <div class="lv-grid">${rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}">
-        <b>${esc(c.name)}</b><span>${esc(c.group)}${c.url ? '' : ' · 仅官网'}</span></button>`).join('') || '<div class="empty">这个分类还没有频道</div>'}</div>`;
+      <div class="lv-entry" role="group" aria-label="直播入口类型">${[['all','全部入口'],['direct','站内线路'],['page','仅官网']].map(([k,label]) =>
+        `<button type="button" data-act="lventry" data-g="${k}" aria-pressed="${entries.key === k}">${label} · ${entries.counts[k]}</button>`).join('')}</div>
+      <div class="lv-grid">${entries.rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}" data-channel-key="${esc(JSON.stringify([c.group,c.name]))}">
+        <b>${esc(c.name)}</b><span>${esc(c.group)} · ${c.url ? '站内线路' : '仅官网'}</span></button>`).join('') || '<div class="empty">' + empty + '</div>'}</div>`;
   }
 
   // 直播播放器外壳：视频铺满整屏（横屏不裁切），控件是浮层，底部是换台面板
@@ -2792,9 +2877,13 @@
     hint.textContent=text;hint.hidden=false;
     state.liveHintTimer=setTimeout(clearLiveTapHint,900);
   }
+  function liveCanPause(v, playback) {
+    if (!v || playback.liveUserPaused) return false;
+    return !v.paused || (!playback.liveGesture && ['connecting','waiting','retry'].includes(playback.liveStage));
+  }
   function syncLivePlayButton(){
     const btn=$('#lpPlayPause'), v=$('#lvVideo');
-    if(btn&&v){btn.textContent=v.paused?'播放':'暂停';btn.setAttribute('aria-label',v.paused?'播放直播':'暂停直播');}
+    if(btn&&v){const can=liveCanPause(v,state);btn.textContent=can?'暂停':'播放';btn.setAttribute('aria-label',can?'暂停直播':'播放直播');}
   }
   function toggleLivePlayback(){
     if(!$('#liveplay')?.classList.contains('open'))return;
@@ -2802,12 +2891,12 @@
     const v=$('#lvVideo'), flow=state.liveRecovery;
     if(!v||!flow)return;
     liveUi(true,true);
-    if(!v.paused){
-      state.liveUserPaused=true;flow.hold();v.pause();
+    if(liveCanPause(v,state)){
+      state.liveUserPaused=true;flow.hold();v.pause();setLiveStage('paused');
       syncLivePlayButton();liveUi(true,false);syncLiveBars();showLiveTapHint('已暂停');
       return;
     }
-    state.liveUserPaused=false;flow.release();
+    state.liveUserPaused=false;setLiveStage('connecting');flow.release();
     if($('#lvVideo')!==v)return; // a pending fatal caused mount of a new attempt
     if(state.liveGesture){state.liveGesture();return;}
     if(!v.currentSrc&&!v.src){flow.retry();return;}
@@ -2842,21 +2931,33 @@
     else liveUi(true,true);
   }
 
+  function liveStageLabel(stage) {
+    return ({playing:'正在播',paused:'已暂停',waiting:'缓冲中',retry:'等待重试',ended:'已结束',error:'播放失败'})[stage] || '正在连接';
+  }
+  function setLiveStage(stage) {
+    if (state.liveUserPaused && ['playing','waiting','connecting'].includes(stage)) return;
+    state.liveStage = stage;
+    syncLivePlayButton();
+    const badge = $('#lpGrid button.cur span');
+    if (badge) badge.textContent = liveStageLabel(stage);
+  }
   function renderLiveSheet() {
     const all = liveAll();
-    const cur = state.liveSheetGroup || '全部';
-    const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
+    paintedLiveSheet = all;
+    const selected = locateLiveChannel(all, state.liveSelection);
+    const { groups, cur, rows } = liveGroupView(all, state.liveSheetGroup);
+    state.liveSheetGroup = cur;
     const gb = $('#lpGroups');
     const grid = $('#lpGrid');
     const cnt = $('#lpCount');
     if (cnt) cnt.textContent = all.length + ' 个频道';
     if (gb) gb.innerHTML = groups.map((g) => `<button data-act="lgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('');
     if (grid) {
-      grid.innerHTML = all.filter((c) => cur === '全部' || c.group === cur).map((c) => {
+      grid.innerHTML = rows.map((c) => {
         const i = all.indexOf(c);
-        const on = i === Number(state.liveCh);
+        const on = i === selected;
         return `<button class="lv-card live${on ? ' cur' : ''}" data-act="lch" data-i="${i}">
-          <b>${esc(c.name)}</b><span>${on ? '正在播' : esc(c.group) + (c.url ? '' : ' · 仅官网')}</span></button>`;
+          <b>${esc(c.name)}</b><span>${on ? liveStageLabel(state.liveStage) : esc(c.group) + (c.url ? '' : ' · 仅官网')}</span></button>`;
       }).join('') || '<div class="empty">这个分类还没有频道</div>';
     }
   }
@@ -2901,8 +3002,7 @@
     const box = buildLiveShell();
     stopLiveRecovery();
     box.classList.add('open');
-    const order=all.slice(i).concat(all.slice(0,i));
-    const choices=order.map((channel,j)=>({key:'live:'+((i+j)%all.length),kind:'live',index:(i+j)%all.length,channel})).filter(x=>x.channel.url);
+    const choices = liveRouteChoices(all, i);
     if(!choices.length)return;
     const flow=RECOVERY.create({mode:'live',events:window,onMetric:x=>playbackMetric('live',x),
       onStart:({token,line})=>{
@@ -2912,7 +3012,8 @@
       onAbandon:destroyLive,
       onWait:({kind,delay})=>{
         if(state.liveRecovery!==flow||!box.classList.contains('open'))return;
-        const text=kind==='same-channel'?'直播中断，将重试当前台':'暂时找不到可用直播，联网后会重试';
+        const text=kind==='same-channel'?'直播中断，将重试当前台':'本频道暂无可用线路，将继续重试；也可手动换台';
+        setLiveStage('retry');
         setLiveWaiting(text+'（'+Math.round(delay/1000)+' 秒）');
       }
     });
@@ -2921,9 +3022,26 @@
     syncLiveBars();
   }
 
-  // 自动换台和上下台只选择可站内播放的频道。
+  // The next station in the guide is not an alternate route for the current programme.
+  // With no canonical ID in live.json, require the same official page, group and display name.
+  function liveRouteChoices(all, index) {
+    const selected = all[index], choices = [], seen = new Set();
+    if (!selected?.url) return choices;
+    for (let offset = 0; offset < all.length; offset++) {
+      const i = (index + offset) % all.length, channel = all[i];
+      if (!channel?.url || seen.has(channel.url)) continue;
+      if (offset && !(selected.page && selected.page === channel.page &&
+          selected.group === channel.group && selected.name === channel.name)) continue;
+      seen.add(channel.url);
+      choices.push({ key: 'live:' + i, kind: 'live', index: i, channel });
+    }
+    return choices;
+  }
+
+  // 用户主动按上下台时，跳过仅官网的条目。
   function stepStream(i, dir) {
     const all = liveAll();
+    if (i < 0) { liveSheet(true); toast('频道已变更，请重新选择'); return -1; }
     for (let k = 1; k <= all.length; k++) {
       const j = (i + dir * k + all.length * k) % all.length;
       if (all[j] && all[j].url) return j;
@@ -2952,7 +3070,8 @@
   }
 
   function renderLiveChannel(i,ch) {
-    state.liveCh = i;
+    state.liveSelection = ch;
+    setLiveStage('connecting');
     const n = $('#lpName');
     const m = $('#lpMeta');
     if (n) n.textContent = ch.name;
@@ -2987,21 +3106,23 @@
     const current=()=>state.liveRecovery===flow&&flow.current(token)&&$('#lvVideo')===v;
     setLiveWaiting('正在连接直播…');
     const play=()=>{
-      if(!current())return;
+      if(!current()||state.liveUserPaused)return;
       v.play().catch(e=>{
         if(current()&&e?.name==='NotAllowedError'){
           flow.disarm(token);
           state.liveGesture=()=>{state.liveGesture=null;flow.arm(token);play();};
-          setLiveWaiting('浏览器暂停了自动播放，请点重试');
+          syncLivePlayButton();setLiveWaiting('浏览器暂停了自动播放，请点重试');
         }
       });
     };
     v.addEventListener('play',()=>{if(current()){syncLivePlayButton();syncLiveBars();}});
-    v.addEventListener('pause',()=>{if(current()){syncLivePlayButton();syncLiveBars();}});
+    v.addEventListener('pause',()=>{if(current()){setLiveStage('paused');syncLivePlayButton();syncLiveBars();}});
+    v.addEventListener('waiting',()=>{if(current()&&!state.liveUserPaused)setLiveStage('waiting');});
     flow.arm(token);
     observePlayback(v,current,event=>{
-      if(event==='playing'){flow.progressed(token);setLiveWaiting('');}
-      else if(event==='error')flow.fail(token,'fatal');
+      if(event==='playing'){setLiveStage('playing');flow.progressed(token);setLiveWaiting('');}
+      else if(event==='ended')setLiveStage('ended');
+      else if(event==='error'){setLiveStage('error');flow.fail(token,'fatal');}
     });
     if(!(window.Hls&&window.Hls.isSupported())){v.src=url;play();return;}
     const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
@@ -3027,7 +3148,8 @@
     destroyLive();
     setLiveWaiting('');
     clearTimeout(state.lpUiTimer);
-    state.liveCh = null;
+    state.liveSelection = null;
+    state.liveStage = null;
     const sh = $('#lpSheet');
     if (sh) sh.classList.remove('on');
     liveUi(false,false);
