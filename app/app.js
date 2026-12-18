@@ -464,6 +464,8 @@
         if (!r || !r.ok) return;
         if (state.tab !== 'live') return;
         patchLiveDirectory($('#view'), renderLive());
+        if ($('#lpSheet')?.classList.contains('on') &&
+            liveGroupView(liveAll(), state.liveSheetGroup).cur !== state.liveSheetGroup) renderLiveSheet();
         // 拉到新清单且频道数变了就提示一句（缓存命中不提示）
         if (!r.cached && r.n && r.n !== before) toast('直播频道已更新：' + r.n + ' 个');
       }).catch(() => {});
@@ -2725,12 +2727,16 @@
     return true;
   }
 
+  function liveGroupView(all, requested) {
+    const groups = [...new Set(['全部', ...all.map(c => c.group)])];
+    const cur = groups.includes(requested) ? requested : '全部';
+    return { groups, cur, rows: cur === '全部' ? all : all.filter(c => c.group === cur) };
+  }
   function renderLive() {
     const all = liveAll();
     paintedLiveRows = all;
-    const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
-    const cur = state.liveGroup || '全部';
-    const rows = all.filter((c) => cur === '全部' || c.group === cur);
+    const { groups, cur, rows } = liveGroupView(all, state.liveGroup);
+    state.liveGroup = cur;
     return `
       <div class="lv-head"><h2>直播</h2><span class="sub">${all.length} 个频道 · 只收 https</span></div>
       <div class="lv-groups">${groups.map((g) => `<button data-act="lvgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('')}</div>
@@ -2900,15 +2906,15 @@
     const all = liveAll();
     paintedLiveSheet = all;
     const selected = locateLiveChannel(all, state.liveSelection);
-    const cur = state.liveSheetGroup || '全部';
-    const groups = ['全部'].concat((window.LiteFlixLive && window.LiteFlixLive.groups()) || []);
+    const { groups, cur, rows } = liveGroupView(all, state.liveSheetGroup);
+    state.liveSheetGroup = cur;
     const gb = $('#lpGroups');
     const grid = $('#lpGrid');
     const cnt = $('#lpCount');
     if (cnt) cnt.textContent = all.length + ' 个频道';
     if (gb) gb.innerHTML = groups.map((g) => `<button data-act="lgroup" data-g="${esc(g)}" class="${g === cur ? 'on' : ''}">${esc(g)}</button>`).join('');
     if (grid) {
-      grid.innerHTML = all.filter((c) => cur === '全部' || c.group === cur).map((c) => {
+      grid.innerHTML = rows.map((c) => {
         const i = all.indexOf(c);
         const on = i === selected;
         return `<button class="lv-card live${on ? ' cur' : ''}" data-act="lch" data-i="${i}">
