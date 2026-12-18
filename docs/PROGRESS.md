@@ -5,6 +5,14 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-19] Dot · 动态找源影子验证 V1
+- 版本：找源工具 V1，App 版本未变，不接生产工作流。
+- 改了：`tools/discover_public_catalogs.py`、`tests/test_discover_public_catalogs.py`、`docs/SOURCE_DISCOVERY_ROTATION.md`、本条。
+- 验证：W256 上三次实查正式目录元数据共发现 16 条不重复待审题录；12 项新离线单测及原 Node 验证通过。LoC 返回 403 后正常冷却，未绕行。
+- 留给下一位：逐件审查许可和完整性后才能做独立播放测试，确认后另行接流程；未改生产清单、Actions、App 或 main。
+
+
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
