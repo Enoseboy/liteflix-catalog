@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-17 22:39 UTC",
+ "generated": "2026-12-18 22:37 UTC",
  "cms": [
   {
    "id": "suoniapi-com",
@@ -27,6 +27,11 @@
    "name": "CCTV-5+",
    "group": "Sports",
    "url": "https://php.jdshipin.com/TVOD/iptv.php?id=cctv5p"
+  },
+  {
+   "name": "CCTV-9 (576i)",
+   "group": "Documentary",
+   "url": "https://xykt-fix.github.io/Y77.m3u8"
   }
  ]
 }
