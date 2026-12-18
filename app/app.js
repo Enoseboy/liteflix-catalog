@@ -1312,24 +1312,15 @@
       pending={at:performance.now(),type:e.pointerType,x:e.clientX,y:e.clientY};tapTimer=setTimeout(single,280);
     }
     const durOf = () => Number.isFinite(v.duration) ? Math.max(0,v.duration) : 0;
-    // 已缓存到哪：取覆盖当前播放位置的那一段的结尾
-    const bufEnd = () => {
-      try {
-        const b = v.buffered;
-        if (!b || !b.length) return 0;
-        let end = 0;
-        for (let i = 0; i < b.length; i++) {
-          if (b.start(i) <= v.currentTime + 0.4) end = Math.max(end, b.end(i));
-        }
-        return end || b.end(b.length - 1);
-      } catch (e) { return 0; }
-    };
     const paint = () => {
       const d = durOf();
       const p = d ? Math.min(1, Math.max(0, v.currentTime / d)) : 0;
       played.style.width = (p * 100) + '%';
       knob.style.left = (p * 100) + '%';
-      buf.style.width = ((d ? Math.min(1, bufEnd() / d) : 0) * 100) + '%';
+      // 只画播放头之后的连续缓冲，不把跳转前或更远的缓存画满。
+      const ahead=d ? Math.min(Math.max(0,d-v.currentTime), RECOVERY.bufferAhead(v.buffered,v.currentTime)) : 0;
+      buf.style.left = (p * 100) + '%';
+      buf.style.width = ((d ? ahead / d : 0) * 100) + '%';
       cur.textContent = fmtT(v.currentTime);
       dur.textContent = d ? fmtT(d) : '--:--';
       track.setAttribute('aria-valuemax',String(Math.round(d)));
@@ -1469,7 +1460,7 @@
     listen(v,'pause',()=>{hideSpin();syncPP();reveal();syncLiveBars();});
     listen(v,'playing',()=>{hideSpin();syncPP();idle();syncLiveBars();});
     listen(v,'canplay',hideSpin);
-    listen(v,'waiting',showSpin);listen(v,'stalled',showSpin);listen(v,'seeking',showSpin);
+    listen(v,'waiting',showSpin);listen(v,'stalled',showSpin);listen(v,'seeking',()=>{paint();showSpin();});
     listen(v,'seeked',()=>{paint();if(v.readyState>=3)hideSpin();});
     listen(v,'timeupdate',()=>{paint();if(v.readyState>=3)hideSpin();});
     for(const type of ['progress','loadedmetadata','durationchange'])listen(v,type,paint);
