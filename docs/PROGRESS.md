@@ -5,6 +5,14 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-19] Dot · 正片授权与传输抽测
+- 版本：找源影子 V1 证据轮，不变更 App、源清单、Actions 或发布。
+- 改了：`docs/debug/2026-12-19-official-works-qa.md` 与本条。
+- 验证：Blender 官方视频频道两页可读；两部逐片核权正片 5 次 HTTP 206；Wing It! MP4 文件头实测 1080p。未进行播放器解码和终端拖动测试。
+- 留给下一位：为已核权片目走专用的测试适配，先做真机验收。NASA 正片仅留官网入口。
+
+
+
 ### [2026-12-19] Dot · 动态找源影子验证 V1
 - 版本：找源工具 V1，App 版本未变，不接生产工作流。
 - 改了：`tools/discover_public_catalogs.py`、`tests/test_discover_public_catalogs.py`、`docs/SOURCE_DISCOVERY_ROTATION.md`、本条。
