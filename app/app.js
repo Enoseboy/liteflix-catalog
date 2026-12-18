@@ -1232,7 +1232,7 @@
   SUBS.init();
 
   // 单点只切控件，双点暂停/播放；独立按钮和滑动不参与点按判定。
-  function mountControls(wrap, v) {
+  function mountControls(wrap, v, allowToggle = () => true) {
     const top=document.createElement('div');
     top.className='dp-top';
     top.innerHTML='<button class="icon-back" type="button" aria-label="返回播放器上一页">'+ICON.back+'</button><span class="dp-title"></span>';
@@ -1300,7 +1300,7 @@
     }
     function cancelTap(){clearTimeout(tapTimer);tapTimer=null;pending=null;}
     function togglePlayback(){
-      cancelTap();reveal();
+      cancelTap();if(disposed||v.error)return;reveal();if(!allowToggle())return;
       if(!v.paused){v.pause();hint('已暂停');}
       else v.play().then(()=>{if(!disposed&&!v.paused)hint('继续播放');}).catch(()=>{if(!disposed)reveal();});
     }
@@ -1584,7 +1584,6 @@
     stage.appendChild(wrap);
     // 播放器可能在页面下方，先把它滚到视野中间，否则手势和画面都在屏幕外
     try { stage.scrollIntoView({ block: 'center' }); } catch (e) { /* */ }
-    const disposeControls=mountControls(wrap,v);
 
     renderSrcChips();
     const who = res.site.name + ' · ' + String(res.label || 'm3u8');
@@ -1628,6 +1627,7 @@
     // Gate startup on contiguous prebuffer, after any pending resume seek has settled.
     let overlay = null;
     let inPlay = false, started = false, manualPlay = false;
+    const disposeControls=mountControls(wrap,v,()=>current()&&!state.directFailed&&session.allowsPlay()&&started);
     const bornAt = Date.now();
     const removeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } };
     const showOverlay = () => {
