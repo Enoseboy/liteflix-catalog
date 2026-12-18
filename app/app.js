@@ -2832,9 +2832,13 @@
     hint.textContent=text;hint.hidden=false;
     state.liveHintTimer=setTimeout(clearLiveTapHint,900);
   }
+  function liveCanPause(v, playback) {
+    if (!v || playback.liveUserPaused) return false;
+    return !v.paused || (!playback.liveGesture && ['connecting','waiting','retry'].includes(playback.liveStage));
+  }
   function syncLivePlayButton(){
     const btn=$('#lpPlayPause'), v=$('#lvVideo');
-    if(btn&&v){btn.textContent=v.paused?'播放':'暂停';btn.setAttribute('aria-label',v.paused?'播放直播':'暂停直播');}
+    if(btn&&v){const can=liveCanPause(v,state);btn.textContent=can?'暂停':'播放';btn.setAttribute('aria-label',can?'暂停直播':'播放直播');}
   }
   function toggleLivePlayback(){
     if(!$('#liveplay')?.classList.contains('open'))return;
@@ -2842,12 +2846,12 @@
     const v=$('#lvVideo'), flow=state.liveRecovery;
     if(!v||!flow)return;
     liveUi(true,true);
-    if(!v.paused){
-      state.liveUserPaused=true;flow.hold();v.pause();
+    if(liveCanPause(v,state)){
+      state.liveUserPaused=true;flow.hold();v.pause();setLiveStage('paused');
       syncLivePlayButton();liveUi(true,false);syncLiveBars();showLiveTapHint('已暂停');
       return;
     }
-    state.liveUserPaused=false;flow.release();
+    state.liveUserPaused=false;setLiveStage('connecting');flow.release();
     if($('#lvVideo')!==v)return; // a pending fatal caused mount of a new attempt
     if(state.liveGesture){state.liveGesture();return;}
     if(!v.currentSrc&&!v.src){flow.retry();return;}
@@ -2886,7 +2890,9 @@
     return ({playing:'正在播',paused:'已暂停',waiting:'缓冲中',retry:'等待重试',ended:'已结束',error:'播放失败'})[stage] || '正在连接';
   }
   function setLiveStage(stage) {
+    if (state.liveUserPaused && ['playing','waiting','connecting'].includes(stage)) return;
     state.liveStage = stage;
+    syncLivePlayButton();
     const badge = $('#lpGrid button.cur span');
     if (badge) badge.textContent = liveStageLabel(stage);
   }
@@ -3040,12 +3046,12 @@
     const current=()=>state.liveRecovery===flow&&flow.current(token)&&$('#lvVideo')===v;
     setLiveWaiting('正在连接直播…');
     const play=()=>{
-      if(!current())return;
+      if(!current()||state.liveUserPaused)return;
       v.play().catch(e=>{
         if(current()&&e?.name==='NotAllowedError'){
           flow.disarm(token);
           state.liveGesture=()=>{state.liveGesture=null;flow.arm(token);play();};
-          setLiveWaiting('浏览器暂停了自动播放，请点重试');
+          syncLivePlayButton();setLiveWaiting('浏览器暂停了自动播放，请点重试');
         }
       });
     };
