@@ -1,42 +1,30 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""采集站（苹果 CMS V10）每日测活，更新 sources.json。
-
-判据（和直播源那套不一样，别看 CORS —— App 里的请求是壳子代发的）：
-  1. /api.php/provide/vod/?ac=detail&wd=<片名> 返回 JSON，code=1，list 非空
-  2. 取第一条的 vod_play_url 第一集，若是 m3u8 必须 200 且含 #EXTM3U
-  3. 一个站连续 REMOVE_AFTER 天不通才移除（海外 runner 有时连不上只对国内开放的站，
-     宁可留着让 App 自己跳过，也别一刀切）
-
-用法：
-  python tools/probe_sources.py                     # 测 publish/sources.json 里的站
-  python tools/probe_sources.py --candidates        # 连候选池一起测
-  python tools/probe_sources.py --file publish/sources.json --dry   # 只打印不写回
-"""
+"""VOD probe and shared HLS verifier. API reachability is not playback."""
 import argparse
-import json
-import os
 import re
-import ssl
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import nurture
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
+from urllib.parse import quote, urlsplit
 
-UA = ("Mozilla/5.0 (Linux; Android 14; 23116PN5BC) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36")
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
+if __package__:
+    from . import discover_sources as src, nurture
+else:
+    import discover_sources as src
+    import nurture
+
 WORDS = ["流浪地球", "庆余年", "甄嬛传"]
-TIMEOUT = 15
-REMOVE_AFTER = 3          # 连续失败几天才搬进养源池
-REVIVE = 20               # 每轮从养源池唤醒这么多个试试
+REMOVE_AFTER = 3
+REVIVE = 20
 WORKERS = 8
-
-# 候选池：只放曾经人工核过、格式相同的站，脚本自动筛
+MAX_PENDING = 60
+MAX_TOTAL = 12
+TRIAL = re.compile(r"预告|花絮|片段|特辑|试看|trial|trailer|preview|teaser", re.I)
 CANDIDATES = [
     ("ffzy", "非凡", "https://api.ffzyapi.com"),
     ("bdzy", "百度", "https://api.apibdzy.com"),
@@ -57,202 +45,430 @@ CANDIDATES = [
     ("jszy", "极速", "https://jszyapi.com"),
     ("rycj", "如意", "https://cj.rycjapi.com"),
     ("mdzy", "魔都", "https://www.mdzyapi.com"),
+    ("hnzy", "红牛", "https://www.hongniuzy2.com"),
 ]
 
-CTX = ssl.create_default_context()
 
-
-def enc(url):
-    """中文路径 / 空格必须转义，否则 urllib 直接 UnicodeEncodeError"""
-    return urllib.parse.quote(str(url), safe=":/?&=%#[]@!$'()*+,;~")
-
-
-def http_get(url, timeout=TIMEOUT, ua=UA, referer=None):
-    req = urllib.request.Request(enc(url), headers={
-        "User-Agent": ua,
-        "Accept": "*/*",
-        "Accept-Language": "zh-CN,zh;q=0.9",
-    })
-    if referer:
-        req.add_header("Referer", referer)
-    with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
-        return r.status, r.headers, r.read(65536)
-
-
-def search(api, word):
-    """返回 (ok, 说明, 第一集地址)"""
-    url = api.rstrip("/") + "/api.php/provide/vod/?ac=detail&wd=" + urllib.parse.quote(word)
-    t0 = time.time()
+def media(url, stage, allowed, transport, *, ranged=False, limit=2**20):
     try:
-        code, _h, body = http_get(url)
-    except urllib.error.HTTPError as e:
-        return False, "HTTP %s" % e.code, None
-    except Exception as e:
-        return False, type(e).__name__, None
-    if code != 200:
-        return False, "HTTP %s" % code, None
-    txt = body.decode("utf-8", "ignore").strip()
-    if not txt.startswith("{"):
-        # 被 WAF / 人机验证拦下来的，多数是 html 挑战页
-        return False, "非 JSON（疑似被拦）", None
-    try:
-        d = json.loads(txt)
-    except Exception:
-        return False, "JSON 解析失败", None
-    lst = d.get("list") or []
-    if int(d.get("code") or 0) != 1 or not lst:
-        return False, "无结果", None
-    play = str(lst[0].get("vod_play_url") or "")
-    first = ""
-    for seg in re.split(r"[#]", play):
-        if "$" in seg:
-            u = seg.split("$", 1)[1].strip()
-            if u.startswith("http"):
-                first = u
-                break
-    ms = int((time.time() - t0) * 1000)
-    return True, "%d 条 / %dms" % (len(lst), ms), first
+        final, body = src.fetch(url, allowed=allowed, transport=transport, media=True,
+                                ranged=ranged, limit=limit)
+        if not body or (stage != "key" and body.lstrip().lower().startswith((b"<", b"{"))):
+            raise src.Reject("empty_or_page")
+        return final, body
+    except src.Reject as exc:
+        raise src.Reject(stage + ":" + str(exc)) from None
 
 
-def verify_play(url):
-    """从播放地址里抽一个 m3u8 真拉一次；mp4 只做 HEAD"""
-    if not url:
-        return True, "无播放地址，跳过"
-    low = url.lower()
-    if ".m3u8" not in low and ".mp4" not in low and ".mkv" not in low:
-        # 新版采集站给的是播放页（/play/xxxx），真地址要再解析，不算死
-        return True, "页面型"
-    if ".m3u8" not in low:
-        # 不少站禁 HEAD，用 Range 只取头 1KB；416 也说明资源在
+def attrs(line):
+    return {m[1]: m[2].strip('"') for m in re.finditer(
+        r'(?:^|,)\s*([A-Z0-9-]+)=("[^"]*"|[^,]+)', line.partition(":")[2])}
+
+
+def byte_window(raw, stage):
+    if raw is None:
+        return True
+    span = re.fullmatch(r"([1-9][0-9]{0,9})@([0-9]{1,12})", raw)
+    if not span:
+        raise src.Reject(stage + ":range_unproven")
+    length, start = map(int, span.groups())
+    return start, start + min(length, 1024) - 1
+
+
+def sample_segment(data):
+    """Recognize clear media format prefixes, not decoding."""
+    return ((len(data) >= 377 and (data[0], data[188], data[376]) == (71, 71, 71))
+            or (len(data) >= 8 and data[4:8] in (b"ftyp", b"moof", b"styp", b"sidx")
+                and int.from_bytes(data[:4], "big") >= 8)
+            or data.startswith(b"ID3")
+            or (len(data) >= 7 and data[0] == 0xff and (data[1] & 0xf6) == 0xf0))
+
+
+def verify_play(url, allowed, transport=src.wire):
+    """Check one variant + declared default audio, not decoding or sustained playback."""
+    seen, refs = set(), set()
+
+    def sample_reference(base, kind, a):
+        if not a.get("URI"):
+            raise src.Reject(kind + ":uri")
+        target = src.join(base, a["URI"])
+        ranged = byte_window(a.get("BYTERANGE"), kind) if kind == "map" else False
+        if (kind, target, ranged) in refs:
+            return
+        if len(refs) >= 12:
+            raise src.Reject("manifest:references")
+        _, payload = media(target, kind, allowed, transport, ranged=ranged, limit=16)
+        if kind == "key" and len(payload) != 16:
+            raise src.Reject("key:size")
+        refs.add((kind, target, ranged))
+
+    def playlist(requested, stage, top=False):
+        if requested in seen:
+            raise src.Reject(stage + ":loop")
+        base, data = media(requested, stage, allowed, transport)
+        if base in seen:
+            raise src.Reject(stage + ":loop")
+        seen.update((requested, base))
         try:
-            req = urllib.request.Request(enc(url), headers={"User-Agent": UA, "Range": "bytes=0-1023"})
-            with urllib.request.urlopen(req, timeout=TIMEOUT, context=CTX) as r:
-                return r.status in (200, 206), "mp4 %s" % r.status
-        except urllib.error.HTTPError as e:
-            return e.code == 416, "mp4 HTTP %s" % e.code
-        except Exception as e:
-            return False, "mp4 %s" % type(e).__name__
+            lines = [s.strip() for s in data.decode("utf-8-sig").splitlines() if s.strip()]
+        except UnicodeError:
+            raise src.Reject(stage + ":encoding") from None
+        if not lines or lines[0] != "#EXTM3U":
+            raise src.Reject(stage + ":format")
+        master = any(line.startswith("#EXT-X-STREAM-INF:") for line in lines)
+        if master and not top:
+            raise src.Reject(stage + ":depth")
+        variant, renditions, first = None, [], None
+        encrypted, valid_duration, pending_range = False, False, None
+        for i, line in enumerate(lines[1:], 1):
+            if line.startswith("#EXT-X-MEDIA:"):
+                renditions.append(attrs(line))
+            elif line.startswith("#EXT-X-STREAM-INF:") and variant is None:
+                if i + 1 < len(lines) and not lines[i + 1].startswith("#"):
+                    variant = src.join(base, lines[i + 1]), attrs(line)
+            elif line.startswith(("#EXT-X-KEY:", "#EXT-X-SESSION-KEY:")):
+                a = attrs(line)
+                if a.get("METHOD") == "NONE":
+                    encrypted = False
+                    continue
+                if a.get("METHOD") != "AES-128" or a.get("KEYFORMAT", "identity") != "identity":
+                    raise src.Reject("key:unsupported")
+                sample_reference(base, "key", a)
+                encrypted = True
+            elif line.startswith("#EXT-X-MAP:"):
+                sample_reference(base, "map", attrs(line))
+            elif line.startswith("#EXTINF:"):
+                try:
+                    duration = float(line.split(":", 1)[1].split(",", 1)[0])
+                    valid_duration = 0 < duration < float("inf")
+                except ValueError:
+                    valid_duration = False
+            elif line.startswith("#EXT-X-BYTERANGE:"):
+                pending_range = line.partition(":")[2]
+            elif not line.startswith("#") and not master:
+                if valid_duration and first is None:
+                    first = src.join(base, line), byte_window(pending_range, stage + "_segment"), encrypted
+                    break
+                valid_duration, pending_range = False, None
+        if master:
+            if variant is None:
+                raise src.Reject(stage + ":no_uri")
+            address, options = variant
+            audio_group = options.get("AUDIO")
+            audio = [a for a in renditions if a.get("TYPE") == "AUDIO" and a.get("GROUP-ID") == audio_group]
+            if audio_group and not audio:
+                raise src.Reject("audio:unlisted")
+            playlist(address, "manifest")
+            if audio:
+                selected = next((a for a in audio if a.get("DEFAULT") == "YES"), audio[0])
+                if selected.get("URI"):
+                    playlist(src.join(base, selected["URI"]), "audio")
+            return
+        if first is None:
+            raise src.Reject(stage + ":no_uri")
+        target, window, uses_key = first
+        label = "segment" if stage == "manifest" else "audio_segment"
+        _, fragment = media(target, label, allowed, transport, ranged=window)
+        if not uses_key and not sample_segment(fragment):
+            raise src.Reject(label + ":media_prefix")
+
+    playlist(url, "manifest", top=True)
+
+def norm(text):
+    text = re.sub(r"第[一二三四五六七八九十\d]+季|season\s*\d+|[（(]\s*\d{4}\s*[)）]", "",
+                  str(text).casefold())
+    return re.sub(r"[\W_]+", "", text)
+
+
+def episodes(row):
+    """Round robin sources: a long broken first line must not hide a second line."""
+    groups = []
+    names = str(row.get("vod_play_from") or "").split("$$$")
+    for i, group in enumerate(str(row.get("vod_play_url") or "").split("$$$")[:32]):
+        name = names[i] if i < len(names) else ""
+        if TRIAL.search(name) or src.BLOCK.search(name):
+            continue
+        urls = []
+        for episode in group.split("#")[:128]:
+            label, sep, url = episode.partition("$")
+            url = url.strip()
+            if (sep and not TRIAL.search(label) and not src.BLOCK.search(label)
+                    and src.norm_api(url) and urlsplit(url).path.lower().endswith(".m3u8")):
+                urls.append(url)
+        if urls:
+            groups.append(urls)
+    for batch in zip_longest(*groups):
+        yield from (u for u in batch if u)
+
+
+def search(api, word, transport=src.wire):
+    root = src.origin(api)
+    url = root + "/api.php/provide/vod/?ac=detail&wd=" + quote(word)
     try:
-        code, _h, body = http_get(url, timeout=TIMEOUT)
-    except urllib.error.HTTPError as e:
-        return False, "m3u8 HTTP %s" % e.code
-    except Exception as e:
-        return False, "m3u8 %s" % type(e).__name__
-    head = body[:4096].decode("utf-8", "ignore")
-    if code == 200 and "#EXTM3U" in head:
-        return True, "m3u8 正常"
-    return False, "m3u8 异常 %s" % code
+        _, data = src.fetch(url, allowed={root}, transport=transport)
+        doc = src.parse_json(data)
+        if (not isinstance(doc, dict) or str(doc.get("code")) != "1"
+                or not isinstance(doc.get("list"), list)):
+            raise src.Reject("shape")
+        return doc["list"]
+    except src.Reject as exc:
+        raise src.Reject("search:" + str(exc)) from None
+    except RecursionError:
+        raise src.Reject("search:depth") from None
 
 
-def check(site):
-    api = site["api"]
-    for w in WORDS:
-        ok, why, first = search(api, w)
-        if ok:
-            good, sub = verify_play(first)
-            # 接口通就算活；分片取不到只记一笔（测活机在海外，分片站常按 IP 限）
-            return {**site, "alive": True, "why": why + " / " + sub, "play": good}
-        if "无结果" not in why:      # 网络/拦截类错误，换词也没用
-            return {**site, "alive": False, "why": why}
-    return {**site, "alive": False, "why": "三个测试片名都无结果"}
+def result(start, why, api_alive=None):
+    return {"play_ok": why == "ok", "why": why, "api_alive": api_alive,
+            "latency_ms": round((time.monotonic() - start) * 1000)}
 
 
-def main():
+def check(site, allowed, transport=src.wire):
+    start = time.monotonic()
+    api_alive = matched = False
+    last_error, failure, tried = "search:empty", None, set()
+    for word in WORDS:
+        if time.monotonic() - start > 50:
+            break
+        try:
+            rows = search(site["api"], word, transport)
+            api_alive = True
+        except src.Reject as exc:
+            last_error = str(exc)
+            if last_error in ("search:http_403", "search:http_429"):
+                break
+            continue
+        matches = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get("vod_name") or "")
+            labels = " ".join(str(row.get(k) or "") for k in ("vod_name", "type_name", "vod_class"))
+            if src.BLOCK.search(labels) or TRIAL.search(labels) or norm(name) != norm(word):
+                continue
+            matched = True
+            matches.append(episodes(row))
+            if len(matches) == 8:
+                break
+        attempts = 0
+        for batch in zip_longest(*matches):
+            for url in batch:
+                if not url or url in tried:
+                    continue
+                tried.add(url)
+                attempts += 1
+                try:
+                    verify_play(url, allowed, transport)
+                    return result(start, "ok", True)
+                except src.Reject as exc:
+                    failure = str(exc)
+                if attempts >= 12 or time.monotonic() - start > 50:
+                    break
+            if attempts >= 12 or time.monotonic() - start > 50:
+                break
+    why = failure or ("search:no_m3u8" if matched else "search:no_match" if api_alive else last_error)
+    return result(start, why, api_alive)
+
+
+def candidates(pool):
+    rows = pool.setdefault("cms", [])
+    have = {src.key("cms", row["api"]) for row in rows}
+    builtin = set()
+    for sid, name, api in CANDIDATES:
+        token = src.key("cms", api)
+        builtin.add(token)
+        src.register(pool, "cms", api, "builtin", name)
+        if token not in have:
+            rows.append({"id": sid, "name": name, "api": api})
+            have.add(token)
+    return builtin
+
+
+def schedule(kind, active, pool, batch, revive_count, probe, transport):
+    """Active + independent cold/pending budgets; discovery never grants approval."""
+    field = "api" if kind == "cms" else "url"
+    blocked, seen, jobs, pending, cold = Counter(), set(), [], [], []
+    registry = pool.setdefault("registry", {})
+
+    def add(row, where, target):
+        url = row.get(field)
+        if not url:
+            if kind == "live" and where == "active" and row.get("page"):
+                blocked["official_page"] += 1
+            return
+        k = src.key(kind, url)
+        if k in seen:
+            blocked["duplicate"] += 1
+            return
+        seen.add(k)
+        if not src.norm_api(url):
+            blocked["not_safe_https"] += 1
+            return
+        if src.access_params(url) or (kind == "live" and where != "active" and urlsplit(url).query):
+            src.register(pool, kind, url, where)["status"] = "redacted"
+            blocked["restricted_url"] += 1
+            return
+        if src.BLOCK.search(str(row.get("name", "")) + " " + str(row.get("group", ""))):
+            blocked["blocked_label"] += 1
+            return
+        rec = src.register(pool, kind, url, where, row.get("name"))
+        if where == "pool" and row.get("reviewed") is not True:
+            rec["review"] = "pending"
+            blocked["awaiting_review"] += 1
+            return
+        rec["review"] = "retained" if where in ("active", "revive") else "reviewed"
+        target.append((k, row, where))
+
+    for row in active:
+        add(row, "active", jobs)
+    for row in nurture.pick(kind, nurture.CAP):
+        add(row, "revive", cold)
+    for row in pool.get(kind, []):
+        add(row, "pool", pending)
+    pending.sort(key=lambda pair: (registry[pair[0]]["last_checked"] or "",
+                                   registry[pair[0]]["fail_streak"], pair[0]))
+    blocked["deferred"] += max(0, len(cold) - revive_count) + max(0, len(pending) - batch)
+    jobs.extend(cold[:revive_count])
+    jobs.extend(pending[:batch])
+
+    def run(job):
+        k, row, _ = job
+        return probe(row, None, transport)
+
+    counts = Counter()
+    results = {}
+    with ThreadPoolExecutor(WORKERS) as ex:
+        for (k, row, origin), r in zip(jobs, ex.map(run, jobs)):
+            rec = registry[k]
+            r["previous_check"] = rec["last_checked"]
+            r["inconclusive"] = bool(re.search(r"(?:^|:)(?:access_params|http_(?:401|403|429|451)|"
+                                                r"unsupported|unsafe_ip|origin_denied|range_unproven)(?=$|:)", r["why"]))
+            rec.update(last_checked=src.now(), latency_ms=r["latency_ms"],
+                       status=("passed" if r["play_ok"] else "inconclusive"
+                               if r["inconclusive"] else "failed"), reason=r["why"],
+                       api_alive=r["api_alive"], play_ok=r["play_ok"])
+            if r["play_ok"]:
+                rec.update(last_passed=rec["last_checked"], fail_streak=0)
+            elif not r["inconclusive"]:
+                rec["fail_streak"] += 1
+            counts[r["why"]] += 1
+            results[k] = (row, origin, r)
+    print(kind, "checked", len(jobs), "passed", counts["ok"],
+          "inconclusive", sum(r["inconclusive"] for _, _, r in results.values()),
+          "failed", sum(not r["play_ok"] and not r["inconclusive"] for _, _, r in results.values()),
+          "skipped", {k: n for k, n in blocked.items() if n}, "reasons", dict(counts),
+          "api_alive", sum(1 for _, _, r in results.values() if r["api_alive"]))
+    for where in ("active", "pool", "revive"):
+        rows = [r for _, stage, r in results.values() if stage == where]
+        if rows:
+            print(where, "checked", len(rows), "passed", sum(r["play_ok"] for r in rows),
+                  "ms_min_max", min(r["latency_ms"] for r in rows), max(r["latency_ms"] for r in rows))
+    return results
+
+
+def persist(a, doc, pool, kind, events, measured):
+    if a.dry:
+        return
+    for action, row, reason in events:
+        if action == "revive":
+            nurture.revive(kind, row)
+        elif action == "touch":
+            nurture.touch(kind, row, reason)
+        else:
+            nurture.bury(kind, row, reason)
+    if a.pool:
+        src.save(a.pool, src.candidate_snapshot(pool))
+    if measured:
+        doc["checked"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+        src.save(a.file, doc)
+
+
+def update(doc, pool, *, builtin=True, transport=src.wire, batch=MAX_PENDING):
+    sites, fail = doc["sites"], dict(doc.get("fail", {}))
+    if builtin:
+        candidates(pool)
+    results = schedule("cms", sites, pool, batch, REVIVE, check, transport)
+    keep, events = [], []
+    for row in sites:
+        sid = row["id"]
+        k = src.key("cms", row["api"])
+        if k in results:
+            r = results[k][2]
+            if r["play_ok"]:
+                fail.pop(sid, None)
+            elif not r["inconclusive"]:
+                fail[sid] = fail.get(sid, 0) + 1
+                if fail[sid] >= REMOVE_AFTER:
+                    events.append(("bury", row, r["why"]))
+                    fail.pop(sid)
+                    continue
+        keep.append(row)
+    used = {row["id"] for row in sites}
+    slots = MAX_TOTAL - sum(row.get("on", True) is not False for row in keep)
+    for k, (row, origin, r) in results.items():
+        if origin == "active":
+            continue
+        if not r["play_ok"]:
+            if origin == "revive":
+                events.append(("touch", row, r["why"]))
+            continue
+        if origin == "pool" and row.get("reviewed") is not True:
+            pool["registry"][k]["status"] = "passed_awaiting_review"
+            continue
+        if slots <= 0:
+            pool["registry"][k]["status"] = "wait_capacity"
+            continue
+        sid = re.sub("[^a-z0-9._-]", "", str(row.get("id") or "").lower())[:48]
+        if not sid or sid in used:
+            sid = "p" + k.split(":")[1][:16]
+        if sid in used:
+            pool["registry"][k]["status"] = "id_collision"
+            continue
+        used.add(sid)
+        slots -= 1
+        keep.append({"id": sid, "name": row.get("name") or "新站",
+                     "api": src.origin(row["api"]), "on": True})
+        fail.pop(sid, None)
+        if origin == "revive":
+            events.append(("revive", row, "ok"))
+    if any(s.get("on", True) for s in sites) and not any(s.get("on", True) for s in keep):
+        print("guard: would remove all enabled sites; preserving original list and counters")
+        return [], results
+    print("registered_cms", sum(k.startswith("cms:") for k in pool["registry"]))
+    print("retained", len(keep), "waiting", sum(
+        pool["registry"][k]["status"] == "wait_capacity" for k in results))
+    doc.update(sites=keep, fail=fail)
+    return events, results
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--file", default="publish/sources.json")
-    ap.add_argument("--candidates", action="store_true", help="并入内置候选池一起测")
-    ap.add_argument("--pool", default=None, help="并入 discover_sources.py 产出的 candidates.json")
-    ap.add_argument("--dry", action="store_true", help="不写回文件")
-    a = ap.parse_args()
-    if a.dry:      # dry run 不写养源池，免得手测把仓库文件改了
-        import tempfile
-        os.environ["NURTURE_PATH"] = os.path.join(tempfile.gettempdir(), "liteflix-nurture-dry.json")
-
-    if not os.path.exists(a.file):
-        sys.exit("找不到 %s（在仓库根目录跑）" % a.file)
-    doc = json.load(open(a.file, encoding="utf-8"))
-    sites = doc.get("sites") or []
-    fail = doc.get("fail") or {}
-
-    pool = list(sites)
-    have = {s.get("id") for s in pool} | {s["api"].rstrip("/") for s in pool}
-    if a.pool and os.path.exists(a.pool):
-        try:
-            pool_doc = json.load(open(a.pool, encoding="utf-8"))
-        except Exception:
-            pool_doc = {}
-        for c in pool_doc.get("cms") or []:
-            api = c.get("api") or ""
-            if not api or api.rstrip("/") in have:
-                continue
-            have.add(api.rstrip("/"))
-            pool.append({"id": c.get("id") or "p" + str(len(pool)), "name": c.get("name") or "新站",
-                         "api": api, "on": True, "new": True})
-        print("  候选池并入 %d 个" % (len(pool) - len(sites)))
-    if a.candidates:
-        for sid, name, api in CANDIDATES:
-            if sid not in have and api.rstrip("/") not in have:
-                pool.append({"id": sid, "name": name, "api": api, "on": True, "new": True})
-
-    rev = nurture.pick("cms", REVIVE)
-    if rev:
-        for e in rev:
-            pool.append({**e, "on": True, "_revive": True})
-        print("  养源池唤醒 %d 个" % len(rev))
-
-    print("待测 %d 个站…" % len(pool))
-    with ThreadPoolExecutor(WORKERS) as ex:
-        res = list(ex.map(check, pool))
-
-    keep, dead, got_back = [], [], 0
-    for r in res:
-        sid = r["id"]
-        if r["alive"] and r.get("_revive"):
-            nurture.revive("cms", r)
-            got_back += 1
-            print("  ↺ %-6s %-22s 复活，回列表" % (r["name"], r["api"]))
-        if r["alive"]:
-            item = {"id": sid, "name": r["name"], "api": r["api"], "on": r.get("on", True)}
-            keep.append(item)
-            fail.pop(sid, None)
-            print("  ✔ %-6s %-22s %s" % (r["name"], r["api"], r["why"]))
-        else:
-            fail[sid] = int(fail.get(sid, 0)) + 1
-            if fail[sid] >= REMOVE_AFTER:
-                print("  ✘ %-6s %-22s %s（连续 %d 天，搬进养源池）" % (r["name"], r["api"], r["why"], fail[sid]))
-                fail.pop(sid, None)
-                nurture.bury("cms", {"id": sid, "name": r["name"], "api": r["api"]}, r["why"])
-            elif r.get("new"):
-                print("  ✘ %-6s %-22s %s（候选，不收）" % (r["name"], r["api"], r["why"]))
-                fail.pop(sid, None)
-            elif r.get("_revive"):
-                nurture.touch("cms", r, r["why"])
-                print("  ✘ %-6s %-22s %s（唤醒仍不通，留池子）" % (r["name"], r["api"], r["why"]))
+    ap.add_argument("--pool")
+    ap.add_argument("--candidates", action=argparse.BooleanOptionalAction, default=True)
+    ap.add_argument("--dry", action="store_true")
+    a = ap.parse_args(argv)
+    start = time.monotonic()
+    doc, pool = src.read(a.file), src.read(a.pool, {})
+    if not doc:
+        raise SystemExit("missing sources document")
+    events, results = update(doc, pool, builtin=a.candidates)
+    persist(a, doc, pool, "cms", events, results)
+    for site in doc["sites"]:
+        k = src.key("cms", site["api"])
+        if k in results:
+            r = results[k][2]
+            print("active_site", re.sub("[^a-zA-Z0-9._-]", "", site["id"])[:48],
+                  r["why"], "api_alive", r["api_alive"], "play_ok", r["play_ok"], "ms", r["latency_ms"])
+    for sid, name, api in CANDIDATES:
+        if a.candidates and sid in ("hnzy", "mdzy"):
+            k = src.key("cms", api)
+            if k in results:
+                r = results[k][2]
+                print(sid, "reason", r["why"], "api_alive", r["api_alive"],
+                      "play_ok", r["play_ok"], "ms", r["latency_ms"])
             else:
-                print("  ✘ %-6s %-22s %s（第 %d 天，先留着）" % (r["name"], r["api"], r["why"], fail[sid]))
-                keep.append({"id": sid, "name": r["name"], "api": r["api"], "on": r.get("on", True)})
-                dead.append(sid)
-
-    if not keep:
-        sys.exit("一个都没通，不覆盖（保留原文件）")
-
-    out = dict(doc)
-    out["sites"] = keep
-    out["fail"] = fail
-
-    out["checked"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
-    npool = nurture.load()
-    print("\n可用 %d / %d，不通 %d，复活 %d ｜养源池现有 点播 %d"
-          % (len(keep) - len(dead), len(pool), len(dead), got_back, len(npool["cms"])))
-    if a.dry:
-        print("(dry run，未写入)")
-        return
-    tmp = a.file + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, a.file)
-    nurture.save(nurture.load())
-    print("已写入 %s" % a.file)
+                print(sid, "not_measured")
+    print("elapsed_s", round(time.monotonic() - start, 3), "dry", a.dry)
 
 
 if __name__ == "__main__":
