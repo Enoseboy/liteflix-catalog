@@ -1,3 +1,8 @@
+## 2026-12-19 | A27 R2 QA 打包预检（不是新版本）
+
+- `tools/qa/curated-progressive/prepare.py` 锁定普通 QA 20772；用已记录的真机回读 APK SHA-256 校验参考件，然后对输入和复制后的 17 个资源逐项核路径与字节。版本缺失、资源缺失/多出/被改、参考件不符都拒绝；复制后发现不一致会清理本次草稿。
+- 回归与用法：`tools/qa/curated-progressive/test_prepare.py`、`tools/qa/curated-progressive/README.md`。普通 Node 119/119；15 项离线预检用合成 ZIP，不含真实 APK。未构建签名包、未装手机、未发布。原 A27 同签覆盖与实际播放验收仍需独立检查。
+
 ## 2026-12-19 | A27 手机直播起播提示、横屏首页导航
 
 - 119/119；同签小米普通包 20772 覆盖回读，真实触屏横屏首页→直播→CCTV-1 提示留在 App 通过。[文件、复现、测试边界及首版验收失败记录](debug/2026-12-19-phone-a27-live-start.md)。未改 main 和线上清单。
