@@ -15,10 +15,10 @@
    "name": "安顺新闻综合",
    "group": "海外",
    "deadSince": "2026-12-17",
-   "tries": 2,
-   "lastTry": "2026-12-18 22:39 UTC",
+   "tries": 3,
+   "lastTry": "2026-12-19 21:53 UTC",
    "why": "子清单 TimeoutError"
   }
  ],
- "updated": "2026-12-18 22:39 UTC"
+ "updated": "2026-12-19 21:53 UTC"
 }
