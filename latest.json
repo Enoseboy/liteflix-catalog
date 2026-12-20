@@ -1,7 +1,7 @@
 {
-  "version": "2.7.2",
+  "version": "2.7.3",
   "size": 505440,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.2.apk",
-  "notes": "feat(phone): add 33 kaiduan live channels and gddyrs source [skip ci]\nfix(mobile): distinguish live startup phases and restore landscape navigation [skip ci]\nfix(mobile): a26 按站内线路和仅官网筛选直播 [skip ci]\nfix(mobile): a25 异常重连不替换为其他节目 [skip ci]\nfix(mobile): a24 直播目录可手动重试且反馈独立于播放 [skip ci]\nfix(mobile): a23 直播目录超时切镜像与请求合并 [skip ci]\nfix(mobile): a22 实时移除的直播分类自动恢复 [skip ci]\nfix(mobile): a21 直播首帧前允许手动暂停 [skip ci]",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.3.apk",
+  "notes": "fix(live): retry avc1 constraint-flag codec strings; drop audio-only live urls [skip ci]",
   "updated": "2026-12-20"
 }
