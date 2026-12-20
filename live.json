@@ -1,5 +1,5 @@
 {
- "version": "2026.12.20-kaiduan3",
+ "version": "2026.12.20-kaiduan4",
  "channels": [
   {
    "name": "CCTV-1 综合",
@@ -560,7 +560,7 @@
   {
    "name": "三沙卫视",
    "group": "卫视",
-   "page": "https://www.hnntv.cn/web_code/channel/sanshaTv.html"
+   "url": "https://livessws.hnntv.cn/live/ssws_260111hnntv.m3u8"
   }
  ],
  "fail": {
