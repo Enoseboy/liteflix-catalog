@@ -5,6 +5,11 @@
 - 留给下一位的坑：`live.json` 原有「浙江国际」重名两条，不是本次引入；旧包会把 `gddyrs` 当苹果CMS接口空跑一次（失败静默忽略），上线顺序建议先发带 `mac-source.js` 的包，再改远端 `sources.json`。
 - 同日发现并修一个隐患：`scripts/probe_sources.py` 会把非苹果CMS的 `kind:'gddyrs'` 也拿 `/api.php/provide/vod` 去测（HTTP 404），连续 3 天就会把它搬进养源池——等于每日 workflow 自动把人生源从 `sources.json` 删掉。已改为：`kind` 非空且不是 `cms` 的源直接保留跳过测活，写回时保住 `kind` 字段；新增 `tests/probe_sources_kind_test.py`（离线）。
 
+## 2026-12-19 | A27 R2 QA 打包预检（不是新版本）
+
+- `tools/qa/curated-progressive/prepare.py` 锁定普通 QA 20772；用已记录的真机回读 APK SHA-256 校验参考件，然后对输入和复制后的 17 个资源逐项核路径与字节。版本缺失、资源缺失/多出/被改、参考件不符都拒绝；复制后发现不一致会清理本次草稿。
+- 回归与用法：`tools/qa/curated-progressive/test_prepare.py`、`tools/qa/curated-progressive/README.md`。普通 Node 119/119；15 项离线预检用合成 ZIP，不含真实 APK。未构建签名包、未装手机、未发布。原 A27 同签覆盖与实际播放验收仍需独立检查。
+
 ## 2026-12-19 | A27 手机直播起播提示、横屏首页导航
 
 - 119/119；同签小米普通包 20772 覆盖回读，真实触屏横屏首页→直播→CCTV-1 提示留在 App 通过。[文件、复现、测试边界及首版验收失败记录](debug/2026-12-19-phone-a27-live-start.md)。未改 main 和线上清单。
