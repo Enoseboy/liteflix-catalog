@@ -1,5 +1,5 @@
 {
- "version": "2026.12.20-kaiduan2",
+ "version": "2026.12.20-kaiduan3",
  "channels": [
   {
    "name": "CCTV-1 综合",
@@ -40,6 +40,11 @@
    "name": "CCTV-13 新闻",
    "group": "央视",
    "page": "https://tv.cctv.com/live/cctv13/"
+  },
+  {
+   "name": "CCTV-9 纪录",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctvjilu/"
   },
   {
    "name": "湖南卫视",
@@ -551,6 +556,11 @@
    "name": "黑龙江卫视",
    "group": "卫视",
    "page": "https://www.yangshipin.cn/tv/home?pid=600002498"
+  },
+  {
+   "name": "三沙卫视",
+   "group": "卫视",
+   "page": "https://www.hnntv.cn/web_code/channel/sanshaTv.html"
   }
  ],
  "fail": {
