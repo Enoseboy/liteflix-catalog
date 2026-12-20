@@ -352,11 +352,6 @@
    "url": "https://stream.jmtv.com.cn/xwzh/sd/live.m3u8?_upt=341f4b8e1791883036"
   },
   {
-   "name": "面包台",
-   "group": "海外",
-   "url": "https://video.bread-tv.com:8091/hls-live24/online/index.m3u8"
-  },
-  {
    "name": "CGTN英语",
    "group": "央视IPV4",
    "url": "https://english-livebkali.cgtn.com/live/encgtn_0.m3u8"
@@ -559,8 +554,12 @@
   }
  ],
  "fail": {
-  "面包台": 6,
-  "安徽卫视": 2
+  "上虞1新闻综合": 1,
+  "上虞經濟文化": 1,
+  "余姚姚江文化": 1,
+  "新昌新聞綜合": 1,
+  "萧山新闻综合": 1,
+  "江苏公共·新闻": 1
  },
- "checked": "2026-12-19 21:53 UTC"
+ "checked": "2026-12-20 11:00 UTC"
 }
