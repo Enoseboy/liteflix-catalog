@@ -14,6 +14,39 @@
   const MAC = global.LiteFlixMac;
   const RESUME = global.LiteFlixResume;
   const RECOVERY = global.LiteFlixRecovery;
+
+  // 有些 H.264 流的 SPS 带非零 constraint flags（例如 CCTV-7 直播的 avc1.640228），
+  // 安卓 WebView 的 MediaSource 会以 NotSupportedError 拒绝这种 codec 串；
+  // 同 profile/level 把约束位归零（avc1.640028）就能建 SourceBuffer 并正常解码（真机已验）。
+  // hls.js 把 SPS 拼出的串原样交给 addSourceBuffer，这里只在该串不被支持时重试归零版本。
+  function avc1CompatMime(mime) {
+    return String(mime || '').replace(/avc1\.([0-9a-f]{2})[0-9a-f]{2}([0-9a-f]{2})/i, 'avc1.$100$2');
+  }
+  function installMediaSourceCodecCompat(MS) {
+    if (!MS || !MS.prototype || !MS.prototype.addSourceBuffer || MS.prototype.__lfAvc1Compat) return false;
+    const proto = MS.prototype;
+    const origAdd = proto.addSourceBuffer;
+    proto.addSourceBuffer = function (mime) {
+      try { return origAdd.call(this, mime); }
+      catch (e) {
+        const alt = avc1CompatMime(mime);
+        if (alt !== mime) return origAdd.call(this, alt);
+        throw e;
+      }
+    };
+    if (typeof MS.isTypeSupported === 'function') {
+      const origIs = MS.isTypeSupported.bind(MS);
+      MS.isTypeSupported = function (mime) {
+        try { if (origIs(mime)) return true; } catch (e) { /* */ }
+        const alt = avc1CompatMime(mime);
+        return alt !== mime && origIs(alt);
+      };
+    }
+    proto.__lfAvc1Compat = true;
+    return true;
+  }
+  installMediaSourceCodecCompat(global.MediaSource);
+
   const APP_VER = (function () {
     const nb = global.LiteFlixNative;
     try { if (nb && typeof nb.appVersion === 'function') return String(nb.appVersion()); } catch (e) { /* */ }
