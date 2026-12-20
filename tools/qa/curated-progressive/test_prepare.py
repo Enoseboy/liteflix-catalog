@@ -158,7 +158,7 @@ class PreparePreflightTests(unittest.TestCase):
         copytree = prepare.shutil.copytree
         def mutate_after_copy(source, destination, *args, **kwargs):
             copied = copytree(source, destination, *args, **kwargs)
-            if source == self.assets:
+            if Path(source).resolve() == self.assets.resolve():
                 (destination / 'app.js').write_bytes(b'changed between preflight and copy')
             return copied
 
