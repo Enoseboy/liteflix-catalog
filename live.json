@@ -1,5 +1,5 @@
 {
- "version": "2026.12.20-kaiduan8",
+ "version": "2026.12.20-kaiduan9",
  "channels": [
   {
    "name": "CCTV-1 综合",
@@ -39,7 +39,8 @@
   {
    "name": "CCTV-13 新闻",
    "group": "央视",
-   "page": "https://tv.cctv.com/live/cctv13/"
+   "page": "https://tv.cctv.com/live/cctv13/",
+   "url": "https://event.pull.hebtv.com/jishi/cp1.m3u8"
   },
   {
    "name": "CCTV-9 纪录",
@@ -420,7 +421,8 @@
   {
    "name": "CCTV-14 少儿",
    "group": "央视",
-   "page": "https://tv.cctv.com/live/cctvchild/"
+   "page": "https://tv.cctv.com/live/cctvchild/",
+   "url": "https://event.pull.hebtv.com/jishi/cp2.m3u8"
   },
   {
    "name": "CCTV-15 音乐",
