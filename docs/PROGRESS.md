@@ -1,3 +1,10 @@
+## 2026-12-20 | 直播补齐：CCTV-9 纪录（官网）、三沙卫视（官网 + 白名单 hnntv.cn）
+
+- 手动触发 probe-lists 验证：真实流水线里 gddyrs 保留（kind 还在，没被搬进养源池）；面包台连续 7 天 404 进养源池（live 111 → 110）；新增 fail 6 台（上虞1新闻综合、上虞經濟文化、余姚姚江文化、新昌新聞綜合、萧山新闻综合、江苏公共·新闻 各 1 次）。
+- live.json：补回 CCTV-9 纪录（仅官网 https://tv.cctv.com/live/cctvjilu/）、新增 三沙卫视（仅官网 https://www.hnntv.cn/web_code/channel/sanshaTv.html）→ 112 台（62 站内线路 / 50 仅官网）；version → 2026.12.20-kaiduan3。
+- app/android/.../MainActivity.java：EXT_HOSTS 白名单加 hnntv.cn；tests/live-official-page.test.cjs 新增断言：live.json 里所有 page 域名必须在白名单里。
+- 验证：node --test tests/*.test.cjs 124/124。走 PR 发 2.7.4。
+
 ## 2026-12-20 | 直播直连台真机复验：CCTV-7 avc1 约束位兼容 + 3 个纯音频“卫视直连”改回官网
 
 - 2.7.2 真机（小米 14 Pro / Android 17）复验：111 台列表与筛选正常（站内线路 66 / 仅官网 45），9 家片源含 gddyrs 搜索与解析正常，CGTN英语 1920×1080 正常出画。

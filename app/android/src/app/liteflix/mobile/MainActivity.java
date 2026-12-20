@@ -264,7 +264,7 @@ public class MainActivity extends Activity {
         // 只能整页丢给系统浏览器（实测 Chrome 里 CCTV-1 直播页能正常播 1080P）
         private final java.util.List<String> EXT_HOSTS = java.util.Arrays.asList(
                 "cctv.com", "cctv.cn", "mgtv.com", "cztv.com", "jstv.com", "kankanews.com",
-                "ifeng.com", "szmg.com.cn", "brtn.cn", "gdtv.cn", "cgtn.com", "yangshipin.cn");
+                "ifeng.com", "szmg.com.cn", "brtn.cn", "gdtv.cn", "cgtn.com", "yangshipin.cn", "hnntv.cn");
 
         @android.webkit.JavascriptInterface
         public void openLivePage(String url) {

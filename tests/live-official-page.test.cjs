@@ -37,3 +37,12 @@ test('official channel notice opens the browser only on explicit confirmation',(
  buttons[0].onclick();assert.equal(dlg.open,false);assert.deepEqual(seen,[]);
  c.notice(ch);buttons[1].onclick();assert.deepEqual(seen,[ch.page]);
 });
+test('every page-only live channel host is allowed by the openLivePage whitelist',()=>{
+ const live=JSON.parse(fs.readFileSync(path.join(__dirname,'../live.json'),'utf8'));
+ const java=fs.readFileSync(path.join(__dirname,'../app/android/src/app/liteflix/mobile/MainActivity.java'),'utf8');
+ const m=java.match(/EXT_HOSTS\s*=\s*java\.util\.Arrays\.asList\(([\s\S]*?)\);/);
+ assert.ok(m,'EXT_HOSTS whitelist present');
+ const wl=[...m[1].matchAll(/"([^"]+)"/g)].map(x=>x[1]);
+ const hosts=[...new Set(live.channels.filter(c=>c.page).map(c=>{try{return new URL(c.page).hostname}catch(e){return null}}).filter(Boolean))];
+ for(const h of hosts) assert.ok(wl.some(w=>h===w||h.endsWith('.'+w)),h+' must be in EXT_HOSTS');
+});
