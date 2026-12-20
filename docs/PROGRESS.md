@@ -1,3 +1,10 @@
+## 2026-12-20 | 直播直连台真机复验：CCTV-7 avc1 约束位兼容 + 3 个纯音频“卫视直连”改回官网
+
+- 2.7.2 真机（小米 14 Pro / Android 17）复验：111 台列表与筛选正常（站内线路 66 / 仅官网 45），9 家片源含 gddyrs 搜索与解析正常，CGTN英语 1920×1080 正常出画。
+- 发现 1：CCTV-7 直连（ldocctv…myqcloud）在 WebView 里 hls.js 报 bufferAddCodecError —— SPS 约束位给出 avc1.640228，MediaSource.isTypeSupported=false；约束位归零成 avc1.640028 后可建 SourceBuffer 并出画（真机 1280×720）。修复：app/app.js 顶部 `installMediaSourceCodecCompat` 包装 addSourceBuffer/isTypeSupported，只在原串不支持时重试归零版本；新增 tests/media-source-codec-compat.test.cjs。
+- 发现 2：12-17 交付里的 吉林卫视 / 海南卫视 / 内蒙古卫视 直连（satellitepull.cnr.cn）分片 PMT 只有 0x0f（AAC 音频）没有视频轨 → 出不了画面。live.json 去掉这 3 条的 url 保留 page（变回 仅官网）；version → 2026.12.20-kaiduan2；站内线路 66 → 63。
+- 验证：node --test tests/*.test.cjs 123/123。未改 main（本分支走 PR 发 2.7.3）。
+
 ## 2026-12-20 | 接入开端数据：直播 +33 台，人生（gddyrs）第 9 家直连片源
 
 - 合并 2026-12-17 开端系列逆向交付（仓库此前未提交）：`live.json` 80 → 113 台（补 CCTV-7/8/10/11/12/14/15/16/17 与 24 家卫视；CCTV-7、吉林卫视、海南卫视、内蒙古卫视 4 台带站内直连并保留官网 `page`）；`sources.json` 新增 `gddyrs`（人生，`kind:'gddyrs'`）；`app/mac-source.js` 加 gddyrs 适配（搜索 `/api/video_list`、详情 `/api/video`，`/api/m3u8` 线路放行）；新增 `tests/kaiduan-source.test.cjs`（4 断言）。
