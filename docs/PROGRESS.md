@@ -5,6 +5,23 @@
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
 
+### [2026-12-16] LiteFlix 2.7.1 · WP-A3 门禁复核（未合并）
+- 改动：`scripts/discover_sources.py`、`scripts/probe_sources.py`、`scripts/probe_live.py`、`tests/test_source_pipeline.py`、`docs/PROGRESS.md`、`docs/TODO.md`、[实测及限制](debug/2026-12-16-wp-a3-verification.md)。未改线上 JSON、App 或 workflow。
+- 现有源测活继续，未审核新候选只登记不自动探测；分片 206 内容范围、默认音轨、显式字节范围和清流前缀独立检查。目录、首层清单、实际传输探测和真机播放分开记录。
+- 验证：Python 29/29，Node 28/28+内层 15/15，公开技术样片完成 200→200→206。现有 8 个目录与 64 条直播直连做元数据抽检。红牛/魔都仅目录 JSON 通，未完成核权或媒体验证，因此不合并。发现临时副本哈希未变，当前 11/12 上游同域 DNS 失败待复测。
+
+### [2026-12-16] LiteFlix 2.7.1 · PR #7 二次验收（草稿，未合并）
+- 修改：三个找源/测活脚本、Python 回归与本进度。历史首次 dry-run 和 Android QA 报告保留；最新实网统计以 [PR #7 说明](https://github.com/Enoseboy/liteflix-catalog/pull/7) 为准。
+- 已移除默认空表拦截。现有清单、养源和内置候选走公开 HTTPS 测活；红牛、魔都按根地址去重；新发现项保留公开可审阅的名称、地址与来源，候选行须由维护人标记 `reviewed: true` 且 HLS 通过，才可能进入正式清单。未获核准的内置候选即使通过也不自动晋升。
+- 保留 SSRF、TLS、CORS、读量限制，拒绝携带认证/签名的访问，不绕过付费、验证码、DRM 或地域限制；403 等限制归不可验证，不假报失败或通过。不改 workflow、App 或生产 JSON。
+- 验证：Python 24/24，Node 28/28＋内层 15/15。上游 12/12，点播与直播探测用 `--dry`，临时候选与生产 JSON 不写回。真机证据是旧隔离包的合成素材，不是本分支 APK；线上站的真机表现和切线续播仍未验收。
+
+### [2026-12-15] LiteFlix 2.7.1 · feat/source-discovery-pipeline（草稿）
+- 基线 `5adaf32`。修改 `scripts/discover_sources.py`、`scripts/probe_sources.py`、`scripts/probe_live.py`、`tests/test_source_pipeline.py`、`docs/PROGRESS.md`、`docs/TODO.md`、[脱敏实测报告](debug/2026-12-15-source-pipeline.md)。不改 App、工作流、签名、线上清单。
+- 结构化多仓、持久登记与独立轮转、点播/直播共享严格 HLS 验收、同名直播替换。旧命令可用，未核准入口只登记指纹。
+- 验证：改前改后 `node --test tests/*.test.cjs` 外层 28/28 + 内层 15/15；`python -B -m unittest discover -s tests -p 'test*.py'` 22/22。两次临时目录发现均 12/12 上游解析，新增 41 点播和 10 直播指纹；两个 probe 用 `--dry`。
+- 风险：未核准真实媒体，不宣称新增可播源。授权表默认空，合并前需核实授权、确认活跃站测量范围和真机表现；否则现有未核准站的测活会暂停。详见报告。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
