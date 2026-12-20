@@ -65,11 +65,12 @@
   - 结论：公共列表这条路已经挖到底，除非放行明文或上反代，否则加不出新台
 
 - [ ] AList 私有网盘源（等 VPS）
-- [ ] 仅 WiFi 播放开关（约半小时）
 - [ ] 老机型 WebView 验证（需要一台 Android 8/9 的设备）
 - [ ] 反馈后台 / 海报缓存（等 VPS 一起做）
 
 ## 已完成
+
+- [x] 播放网络规则归档（2026-12-20，内容来自 2026-12-16 WP-A0）：蜂窝/Wi-Fi/VPN/有线都允许播放，**不做仅 Wi-Fi 开关**，不得按网络类型拦截点播/直播；见 `docs/AGENTS.md` 与 `docs/debug/2026-12-16-a0-network-policy.md`。
 
 - [x] 开端逆向数据接入（2026-12-20）：直播 80 → 113（现 111）台，人生 gddyrs 接成第 9 家直连片源（`kind:'gddyrs'` + `mac-source.js` 适配 + 离线断言）；已发 2.7.2 并真机验证（搜索/解析/播放 1080×608）。
 - [x] 直播直连台真机修复（2026-12-20，2.7.3）：CCTV-7 avc1 约束位兼容（app.js `installMediaSourceCodecCompat`）；3 个纯音频“卫视直连”改回仅官网；tests/media-source-codec-compat.test.cjs。
