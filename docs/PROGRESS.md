@@ -1,3 +1,9 @@
+## 2026-12-20 | 直播候选补扫收尾 + WP-A0 网络规则归档
+
+- 补扫剩下的 4 个 https 候选：`event.pull.hebtv.com/jishi/cp1|cp2.m3u8`（挂 CCTV-13/14 名）手机能出画 1920×1080 但画面是 TVU 测试卡（Source: XMT_T05 / HB_TVU02）→ PR #20 加入试、PR #21 回退，version → 2026.12.20-kaiduan10，live 121 台（72 站内 / 49 仅官网）；`p2.bdstatic.com` 的 CCTV-2 推流 404；`streamlock` 的人间卫视手机 fetch 卡死超时。三条已记进 TODO 别再收。
+- 归档 2026-12-16 WP-A0 的播放网络规则到 main（`docs/AGENTS.md` + `docs/debug/2026-12-16-a0-network-policy.md`，取自未合并的 PR #10）：蜂窝/Wi-Fi/VPN/有线都允许播放，不做仅 WiFi 开关；删掉 TODO 里与规则冲突的「仅 WiFi 播放开关」条目。
+- tests 124/124。
+
 ## 2026-12-20 | 真机抽验第三批新频道：苏州新闻综合 1080p、海宁 720p 通过；hebyun 三台与雅安失败移出
 
 - 通过：苏州新闻综合 1920×1080；海宁新闻综合 1280×720。
