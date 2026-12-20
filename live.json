@@ -92,11 +92,6 @@
    "url": "https://cdnbarinas.tvzamora.com/cctv/index.m3u8"
   },
   {
-   "name": "CCTV-9 纪录",
-   "group": "央视",
-   "url": "https://xykt-fix.github.io/Y77.m3u8"
-  },
-  {
    "name": "CGTN",
    "group": "央视",
    "url": "https://hlspackager.akamaized.net/live/DB/CGTN_ENGLISH/HLS/CGTN_ENGLISH.m3u8"
@@ -315,11 +310,6 @@
    "name": "哈尔滨新闻综合",
    "group": "海外",
    "url": "https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594"
-  },
-  {
-   "name": "安顺新闻综合",
-   "group": "海外",
-   "url": "https://hplayer1.juyun.tv/camera/154379194.m3u8"
   },
   {
    "name": "广州综合",
@@ -572,10 +562,8 @@
   }
  ],
  "fail": {
-  "CCTV-9 纪录": 5,
-  "安顺新闻综合": 5,
-  "面包台": 2,
-  "安徽卫视": 1
+  "面包台": 6,
+  "安徽卫视": 2
  },
- "checked": "2026-12-17 16:20 UTC"
+ "checked": "2026-12-19 21:53 UTC"
 }

@@ -1,5 +1,24 @@
 {
  "cms": [],
- "live": [],
- "updated": "2026-12-16 08:54 UTC"
+ "live": [
+  {
+   "url": "https://xykt-fix.github.io/Y77.m3u8",
+   "name": "CCTV-9 纪录",
+   "group": "央视",
+   "deadSince": "2026-12-17",
+   "tries": 1,
+   "lastTry": "2026-12-17 22:40 UTC",
+   "why": "子清单 URLError"
+  },
+  {
+   "url": "https://hplayer1.juyun.tv/camera/154379194.m3u8",
+   "name": "安顺新闻综合",
+   "group": "海外",
+   "deadSince": "2026-12-17",
+   "tries": 3,
+   "lastTry": "2026-12-19 21:53 UTC",
+   "why": "子清单 TimeoutError"
+  }
+ ],
+ "updated": "2026-12-19 21:53 UTC"
 }
