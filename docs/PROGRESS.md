@@ -1,3 +1,9 @@
+## 2026-12-20 | 接入开端数据：直播 +33 台，人生（gddyrs）第 9 家直连片源
+
+- 合并 2026-12-17 开端系列逆向交付（仓库此前未提交）：`live.json` 80 → 113 台（补 CCTV-7/8/10/11/12/14/15/16/17 与 24 家卫视；CCTV-7、吉林卫视、海南卫视、内蒙古卫视 4 台带站内直连并保留官网 `page`）；`sources.json` 新增 `gddyrs`（人生，`kind:'gddyrs'`）；`app/mac-source.js` 加 gddyrs 适配（搜索 `/api/video_list`、详情 `/api/video`，`/api/m3u8` 线路放行）；新增 `tests/kaiduan-source.test.cjs`（4 断言）。
+- 验证：`node --test tests/*.test.cjs` 120/120（基线 119 + kaiduan 文件）；2026-12-20 复测 4 条直连清单 200 + CORS、gddyrs 搜索 200 + CORS。未发版、未改 main；联网真机与发版负责人确认后再说。
+- 留给下一位的坑：`live.json` 原有「浙江国际」重名两条，不是本次引入；旧包会把 `gddyrs` 当苹果CMS接口空跑一次（失败静默忽略），上线顺序建议先发带 `mac-source.js` 的包，再改远端 `sources.json`。
+
 ## 2026-12-19 | A27 手机直播起播提示、横屏首页导航
 
 - 119/119；同签小米普通包 20772 覆盖回读，真实触屏横屏首页→直播→CCTV-1 提示留在 App 通过。[文件、复现、测试边界及首版验收失败记录](debug/2026-12-19-phone-a27-live-start.md)。未改 main 和线上清单。

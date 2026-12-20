@@ -43,7 +43,8 @@
     const after = clean.slice(0, 12).map((x) => x.id).join(",");
     SITES.length = 0;
     clean.slice(0, 12).forEach((s) => SITES.push({
-      id: s.id, name: s.name || s.id, api: String(s.api).replace(/\/+$/, '')
+      id: s.id, name: s.name || s.id, api: String(s.api).replace(/\/+$/, ''),
+      kind: s.kind === 'gddyrs' ? 'gddyrs' : undefined
     }));
     const nb = window.LiteFlixNative;
     if (nb && nb.setSources) {
@@ -109,6 +110,7 @@
   // https://mac-api.liteflix.local/<site>/ 反代成真接口并补上 CORS（见 MainActivity.serveMac）。
   let apiOverride = '';
   function apiBase(site) {
+    if (site && site.kind === 'gddyrs') return site.api.replace(/\/+$/, '');
     if (apiOverride) return apiOverride.replace(/\/+$/, '') + '/' + site.id;
     const nb = global.LiteFlixNative;
     if (nb && typeof nb.macProxy === 'function') {
@@ -158,7 +160,8 @@
       const label = part.slice(0, at).trim();
       const url = part.slice(at + 1).trim();
       if (!/^https?:\/\//i.test(url)) continue;
-      if (!/\.m3u8(\?|$)/i.test(url)) continue;
+      // 人生（gddyrs）的线路有一类是 https://gddyrs.cc/api/m3u8?origin=… 返回的就是 m3u8
+      if (!/(\.m3u8|\/api\/m3u8)(\?|$)/i.test(url)) continue;
       const num = /第\s*(\d+)\s*集/.exec(label);
       out.push({
         n: num ? Number(num[1]) : out.length + 1,
@@ -202,8 +205,128 @@
     return s;
   }
 
+  // 人生（gddyrs.cc）：搜索 /api/video_list，详情 /api/video 直接给 PlayUrlList。
+  // 实测接口和所有线路 CDN 都带 Access-Control-Allow-Origin: *，不需要壳子代发。
+  // 它返回的不是苹果CMS结构，这里转成合成 vod，复用下面的 playGroups / pickEpisode / score。
+  function gddyrsFetchJSON(url, timeout) {
+    const ctl = new AbortController();
+    const ms = timeout || TIMEOUT;
+    let timer = null;
+    const work = (async () => {
+      const res = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    })();
+    const guard = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        try { ctl.abort(); } catch (e) { /* */ }
+        reject(new Error('timeout'));
+      }, ms);
+    });
+    return Promise.race([work, guard]).finally(() => clearTimeout(timer));
+  }
+
+  function gddyrsNameScore(item, media) {
+    const want = norm(media.name);
+    const got = norm(item && item.name);
+    if (!want || !got) return -1;
+    let s = 0;
+    if (want === got) s += 100;
+    else if (got.startsWith(want) || want.startsWith(got) || got.endsWith(want)) s += 40;
+    else if (got.includes(want) || want.includes(got)) s += 22;
+    else return -1;
+    const year = parseInt(item && item.year, 10) || 0;
+    if (year && media.year) s += year === Number(media.year) ? 40 : -12 * Math.min(3, Math.abs(year - Number(media.year)));
+    return s;
+  }
+
+  function gddyrsPic(pic) {
+    if (!pic) return '';
+    if (typeof pic === 'string') return /^https?:\/\//i.test(pic) ? pic : '';
+    const u = pic.oss_url || pic.url || '';
+    return /^https?:\/\//i.test(u) ? u : '';
+  }
+
+  function gddyrsToVod(item, detail) {
+    const d = (detail && detail.data) || {};
+    const lists = Array.isArray(detail && detail.PlayUrlList) ? detail.PlayUrlList : [];
+    const froms = [];
+    const urls = [];
+    lists.forEach((line) => {
+      const eps = (line && Array.isArray(line.List)) ? line.List : [];
+      const parts = [];
+      eps.forEach((ep) => {
+        if (!ep || !ep.url) return;
+        let u = String(ep.url).trim();
+        if (!/^https?:\/\//i.test(u)) u = 'https://gddyrs.cc' + (u.charAt(0) === '/' ? '' : '/') + u;
+        const label = String(ep.title || ('第' + (parts.length + 1) + '集')).trim();
+        parts.push(label + '$' + u);
+      });
+      if (!parts.length) return;
+      froms.push(String(line.Origin || line.origin || ('线路' + (froms.length + 1))).trim());
+      urls.push(parts.join('#'));
+    });
+    const catMap = { dianying: '电影', dianshiju: '电视剧', dongman: '动漫', zongyi: '综艺', duanju: '短剧' };
+    const category = String(d.category || item.category || '');
+    return {
+      vod_id: String(item.id || d.id || ''),
+      vod_name: String(d.name || item.name || ''),
+      vod_year: String(d.year || item.year || ''),
+      vod_pic: gddyrsPic(d.pic) || gddyrsPic(item.pic),
+      vod_remarks: String(d.remark || item.remark || ''),
+      vod_class: catMap[category] || category,
+      vod_play_from: froms.join('$$$'),
+      vod_play_url: urls.join('$$$')
+    };
+  }
+
+  async function findGddyrs(site, media, timeout) {
+    const query = site.api.replace(/\/+$/, '') + '/api/video_list?name=' + encodeURIComponent(media.name) + '&page=1&page_size=10';
+    const body = await gddyrsFetchJSON(query, timeout);
+    const list = (body && Array.isArray(body.list)) ? body.list : [];
+    const ranked = list.map((it) => ({ it, s: gddyrsNameScore(it, media) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s)
+      .slice(0, 3);
+    let best = null;
+    let bestScore = -1;
+    const docs = await Promise.all(ranked.map((row) =>
+      gddyrsFetchJSON(site.api.replace(/\/+$/, '') + '/api/video?id=' + encodeURIComponent(String(row.it.id)), timeout)
+        .then((detail) => gddyrsToVod(row.it, detail))
+        .catch(() => null)
+    ));
+    docs.forEach((vod) => {
+      if (!vod) return;
+      const s = score(vod, media);
+      if (s > bestScore) { bestScore = s; best = vod; }
+    });
+    if (!best || bestScore < 30) return null;
+    const groups = playGroups(best);
+    if (!groups.length) return null;
+    return { site, vod: best, groups, score: bestScore };
+  }
+
+  async function searchGddyrs(site, keyword, timeout, limit) {
+    const query = site.api.replace(/\/+$/, '') + '/api/video_list?name=' + encodeURIComponent(keyword) + '&page=1&page_size=10';
+    const body = await gddyrsFetchJSON(query, timeout);
+    const list = (body && Array.isArray(body.list)) ? body.list : [];
+    const want = norm(keyword);
+    const ranked = list.slice().sort((a, b) => gddyrsNameScore(b, { name: keyword }) - gddyrsNameScore(a, { name: keyword })).slice(0, Math.min(4, limit || 20));
+    const picked = ranked.filter((it) => {
+      const nm = norm(it.name);
+      return nm && (!want || nm.includes(want) || want.includes(nm));
+    });
+    const docs = await Promise.all(picked.map((it) =>
+      gddyrsFetchJSON(site.api.replace(/\/+$/, '') + '/api/video?id=' + encodeURIComponent(String(it.id)), timeout)
+        .then((detail) => gddyrsToVod(it, detail))
+        .catch(() => null)
+    ));
+    return docs.filter((vod) => vod && playGroups(vod).length);
+  }
+
   // 在一家站点里按片名找最合适的一条
-  async function findOnSite(site, media, timeout) {
+  async function findOnSite(site, media, timeout, opts) {
+    if (site && site.kind === 'gddyrs') return findGddyrs(site, media, timeout);
     const body = await getJSON(site, { ac: 'detail', wd: media.name }, timeout);
     let best = null;
     let bestScore = -1;
@@ -244,7 +367,7 @@
     if (cached && !opts?.fresh && now() - cached.at < TTL) return cached.value;
 
     const attempts = SITES.map((site) =>
-      findOnSite(site, media, FANOUT_TIMEOUT).then((hit) => {
+      findOnSite(site, media, FANOUT_TIMEOUT, { season, episode }).then((hit) => {
         if (!hit) return null;
         const picked = pickEpisode(hit.groups, season, episode);
         if (!picked) return null;
@@ -282,10 +405,10 @@
   async function resolveOn(siteId, media, opts) {
     const site = SITES.find((s) => s.id === siteId);
     if (!site) return null;
-    const hit = await findOnSite(site, media);
-    if (!hit) return null;
     const season = (opts && opts.season) || 1;
     const episode = (opts && opts.episode) || 1;
+    const hit = await findOnSite(site, media, undefined, { season, episode });
+    if (!hit) return null;
     const picked = pickEpisode(hit.groups, season, episode);
     if (!picked) return null;
     return {
@@ -300,8 +423,13 @@
   // 全量列表（用于「搜索」页在没有本地结果时兜底）
   async function search(siteId, keyword, limit) {
     const site = SITES.find((s) => s.id === siteId) || SITES[0];
-    const body = await getJSON(site, { ac: 'detail', wd: keyword }, TIMEOUT);
-    return body.list.slice(0, limit || 20).map((vod) => ({
+    let list;
+    if (site.kind === 'gddyrs') list = await searchGddyrs(site, keyword, TIMEOUT, limit || 20);
+    else {
+      const body = await getJSON(site, { ac: 'detail', wd: keyword }, TIMEOUT);
+      list = body.list || [];
+    }
+    return list.slice(0, limit || 20).map((vod) => ({
       site: site.id,
       siteName: site.name,
       vodId: vod.vod_id,
@@ -356,8 +484,10 @@
     const timeout = (opts && opts.timeout) || 7000;
     const limit = (opts && opts.limit) || 24;
     const parts = await Promise.all(SITES.map((site) =>
-      getJSON(site, { ac: 'detail', wd: kw }, timeout)
-        .then((body) => (body.list || []).map((v) => toOnlineHit(site, v)).filter(Boolean))
+      (site.kind === 'gddyrs'
+        ? searchGddyrs(site, kw, timeout, limit)
+        : getJSON(site, { ac: 'detail', wd: kw }, timeout).then((body) => body.list || []))
+        .then((list) => (list || []).map((v) => toOnlineHit(site, v)).filter(Boolean))
         .catch(() => [])
     ));
 

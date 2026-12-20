@@ -7,7 +7,8 @@
   "api：苹果CMS V10 接口根地址，必须 https，末尾不要带 /api.php/provide/vod。",
   "on：填 false 可临时停用某家，不用删整行。",
   "加站前先自测：{api}/api.php/provide/vod/?ac=detail&wd=片名 能返回 JSON，且里面有 m3u8。",
-  "2026.12.14 实测：非凡 / 百度 / 豪华 / 光速 / 360 正常；新接 虎牙（www.huyaapi.com）与 金鹰（jyzyapi.com），两家 API 约 2 秒、CORS 为 *、AES-128 密钥可取，实测首分片能下。量子、索尼、暴风、黑木耳、如意、无尽 仍然连不上或被 Cloudflare 人机验证拦在门外；豪华的旧域名 api.wwzy.tv 已挂，用 hhzyapi.com。"
+  "2026.12.14 实测：非凡 / 百度 / 豪华 / 光速 / 360 正常；新接 虎牙（www.huyaapi.com）与 金鹰（jyzyapi.com），两家 API 约 2 秒、CORS 为 *、AES-128 密钥可取，实测首分片能下。量子、索尼、暴风、黑木耳、如意、无尽 仍然连不上或被 Cloudflare 人机验证拦在门外；豪华的旧域名 api.wwzy.tv 已挂，用 hhzyapi.com。",
+  "kind=gddyrs：人生 API（/api/video_list + /api/video，CORS *），不是苹果CMS接口，由 app/mac-source.js 专门适配。"
  ],
  "sites": [
   {
@@ -56,6 +57,13 @@
    "id": "ffzy1-tv",
    "name": "新站 ffzy1.tv",
    "api": "https://ffzy1.tv",
+   "on": true
+  },
+  {
+   "id": "gddyrs",
+   "name": "人生",
+   "api": "https://gddyrs.cc",
+   "kind": "gddyrs",
    "on": true
   }
  ],
