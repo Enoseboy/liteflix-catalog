@@ -109,9 +109,9 @@ python tools/cdp.py
 
 - 版本：2.6.6（versionCode 58 → 新规则下首版会是 20606 以上）
 - 片库：1181 条，13 个横栏，4 个榜单，TMDB 中文元数据
-- 点播源：7 个采集站，4 条线路
-- 直播：80 个频道（核心 16 台走官网兜底）
-- 测试：42 个用例全绿
+- 点播源：8 个采集站 + 人生（gddyrs，`kind:'gddyrs'`，`app/mac-source.js` 适配），共 9 家（`sources.json`）
+- 直播：113 个频道（核心 16 台走官网兜底；CCTV-7、吉林、海南、内蒙古 4 台带站内直连）
+- 测试：node --test tests/*.test.cjs 120 项全绿
 - 每日流水线：手动跑通，定时触发尚未验证
 - 发版 CI：工作流已写好（`release.yml`），等用户建文件 + 填两个 Secrets 后生效
 - 未做：HTTPS 反代 / 本地代理、Emby 客户端、官采解析、AList、仅 WiFi 播放、老机型验证

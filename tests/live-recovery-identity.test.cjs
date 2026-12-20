@@ -1,0 +1,6 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');const src=fs.readFileSync(require('node:path').join(__dirname,'../app/app.js'),'utf8').replace(/\r/g,'');
+function f(list,index){const b=src.match(/  function liveRouteChoices\([\s\S]*?\n  \}/);a.ok(b);return Array.from(vm.runInNewContext('('+b[0].trim()+')')(list,index),r=>[r.index,r.channel.url]);}
+const sel={name:'Station',group:'News',page:'https://example.invalid/station',url:'https://example.invalid/line1'};
+test('a failure never schedules unrelated programmes, official pages, repeated URLs or ambiguous lookalikes',()=>{const other={...sel,name:'Other',url:'other'},alt={...sel,url:'https://example.invalid/line2'},clash={...sel,page:'https://example.invalid/other',url:'clash'};a.deepEqual(f([other,sel,{...sel},clash,alt,{...sel,url:null}],1),[[1,sel.url],[4,alt.url]]);a.deepEqual(f([clash,{...sel,page:undefined},alt],1),[[1,sel.url]]);});
+test('recovery uses the explicit selection first even when choosing the last station and wraps over qualified alternatives',()=>{const alt={...sel,url:'alt'};a.deepEqual(f([alt,sel],1),[[1,sel.url],[0,'alt']]);a.deepEqual(f([{...sel,url:null}],0),[]);a.match(src,/const choices\s*=\s*liveRouteChoices\(all,\s*i\)/);});
