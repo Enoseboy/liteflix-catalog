@@ -3,6 +3,7 @@
 - 合并 2026-12-17 开端系列逆向交付（仓库此前未提交）：`live.json` 80 → 113 台（补 CCTV-7/8/10/11/12/14/15/16/17 与 24 家卫视；CCTV-7、吉林卫视、海南卫视、内蒙古卫视 4 台带站内直连并保留官网 `page`）；`sources.json` 新增 `gddyrs`（人生，`kind:'gddyrs'`）；`app/mac-source.js` 加 gddyrs 适配（搜索 `/api/video_list`、详情 `/api/video`，`/api/m3u8` 线路放行）；新增 `tests/kaiduan-source.test.cjs`（4 断言）。
 - 验证：`node --test tests/*.test.cjs` 120/120（基线 119 + kaiduan 文件）；2026-12-20 复测 4 条直连清单 200 + CORS、gddyrs 搜索 200 + CORS。未发版、未改 main；联网真机与发版负责人确认后再说。
 - 留给下一位的坑：`live.json` 原有「浙江国际」重名两条，不是本次引入；旧包会把 `gddyrs` 当苹果CMS接口空跑一次（失败静默忽略），上线顺序建议先发带 `mac-source.js` 的包，再改远端 `sources.json`。
+- 同日发现并修一个隐患：`scripts/probe_sources.py` 会把非苹果CMS的 `kind:'gddyrs'` 也拿 `/api.php/provide/vod` 去测（HTTP 404），连续 3 天就会把它搬进养源池——等于每日 workflow 自动把人生源从 `sources.json` 删掉。已改为：`kind` 非空且不是 `cms` 的源直接保留跳过测活，写回时保住 `kind` 字段；新增 `tests/probe_sources_kind_test.py`（离线）。
 
 ## 2026-12-19 | A27 手机直播起播提示、横屏首页导航
 
