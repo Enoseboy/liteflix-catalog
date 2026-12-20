@@ -3,7 +3,10 @@
 - 2.7.2 真机（小米 14 Pro / Android 17）复验：111 台列表与筛选正常（站内线路 66 / 仅官网 45），9 家片源含 gddyrs 搜索与解析正常，CGTN英语 1920×1080 正常出画。
 - 发现 1：CCTV-7 直连（ldocctv…myqcloud）在 WebView 里 hls.js 报 bufferAddCodecError —— SPS 约束位给出 avc1.640228，MediaSource.isTypeSupported=false；约束位归零成 avc1.640028 后可建 SourceBuffer 并出画（真机 1280×720）。修复：app/app.js 顶部 `installMediaSourceCodecCompat` 包装 addSourceBuffer/isTypeSupported，只在原串不支持时重试归零版本；新增 tests/media-source-codec-compat.test.cjs。
 - 发现 2：12-17 交付里的 吉林卫视 / 海南卫视 / 内蒙古卫视 直连（satellitepull.cnr.cn）分片 PMT 只有 0x0f（AAC 音频）没有视频轨 → 出不了画面。live.json 去掉这 3 条的 url 保留 page（变回 仅官网）；version → 2026.12.20-kaiduan2；站内线路 66 → 63。
-- 验证：node --test tests/*.test.cjs 123/123。未改 main（本分支走 PR 发 2.7.3）。
+- 验证：node --test tests/*.test.cjs 123/123。已走 PR #13 合入 main 并自动发 2.7.3（release workflow success）。
+- 2.7.3 真机复验（小米 14 Pro / Android 17）：刷新清单后 站内线路 63 / 仅官网 48；CCTV-7 直连 1280×720 连续播放 73.8s；CGTN英语 1920×1080 正常；搜索 9 家片源（含人生）→ 选“人生”→ 第1集 1080×608 正常出画。
+- 全量巡检 63 条站内线路首分片 PMT：59 条有视频轨（H.264+AAC）；4 条暂不通：广州综合 403、江苏公共·新闻 超时、面包台 404、CCTV+ 1 404（留给每日测活/养源池处理）。
+- 发布链路：PR #12（A17–A27 + 开端数据）→ 2.7.2；PR #13（avc1 兼容 + 音频直连改官网）→ 2.7.3；两次 release workflow 均 success，APK 签名指纹 1ca02f6a… 与仓库记录一致。
 
 ## 2026-12-20 | 接入开端数据：直播 +33 台，人生（gddyrs）第 9 家直连片源
 
