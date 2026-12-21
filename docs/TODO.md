@@ -70,7 +70,7 @@
 
 ## 已完成
 
-- [x] WP-A0 待验项真机验收（2026-12-21，2.7.4）：断网保留播放器（点播/直播都不关）、直播同台重试 2/5/10 秒、直播恢复联网自动重试；点播恢复联网不自动重试的缺口已修（`playback-recovery.js` `online()` 处理 `blocked`，只重试当前线路并带 checkpoint）→ 2.7.5。详 [debug/2026-12-21-wp-a0-device.md](debug/2026-12-21-wp-a0-device.md)。
+- [x] WP-A0 待验项真机验收（2026-12-21，2.7.4）：断网保留播放器（点播/直播都不关）、直播同台重试 2/5/10 秒；点播恢复联网不自动重试的缺口已修（`playback-recovery.js` `online()` 处理 `blocked`，只重试当前线路并带 checkpoint）→ 2.7.5；又发现 WebView 不派发 `online` 事件，改由原生 `NetworkCallback` 派发（+ `ACCESS_NETWORK_STATE`）→ 2.7.6。详 [debug/2026-12-21-wp-a0-device.md](debug/2026-12-21-wp-a0-device.md)。
 
 - [x] 播放网络规则归档（2026-12-20，内容来自 2026-12-16 WP-A0）：蜂窝/Wi-Fi/VPN/有线都允许播放，**不做仅 Wi-Fi 开关**，不得按网络类型拦截点播/直播；见 `docs/AGENTS.md` 与 `docs/debug/2026-12-16-a0-network-policy.md`。
 
