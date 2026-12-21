@@ -1,5 +1,5 @@
 {
- "version": "2026.12.21-kaiduan11",
+ "version": "2026.12.21-kaiduan12",
  "channels": [
   {
    "name": "CCTV-1 综合",
@@ -49,8 +49,7 @@
   {
    "name": "湖南卫视",
    "group": "卫视",
-   "page": "https://www.mgtv.com/live/",
-   "url": "http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8"
+   "page": "https://www.mgtv.com/live/"
   },
   {
    "name": "浙江卫视",
@@ -610,24 +609,9 @@
    "url": "https://p2.vzan.com/slowlive/596867413819827251/live.m3u8?zbid=1725814272&tpid=1516989100&type=0"
   },
   {
-   "name": "海峡卫视",
-   "group": "卫视",
-   "url": "http://ip1.xiaomidadi.cn:8004/pull/Jz1noGIw0vdIts18/hls.m3u8"
-  },
-  {
-   "name": "厦门卫视",
-   "group": "卫视",
-   "url": "http://ip1.xiaomidadi.cn:8004/pull/7PXtTuHrH6KsOblC/hls.m3u8"
-  },
-  {
    "name": "康巴卫视",
    "group": "卫视",
    "url": "http://110.185.237.164:8888/hls/30/index.m3u8"
-  },
-  {
-   "name": "潮州公共频道",
-   "group": "地方台",
-   "url": "http://113.64.146.48:1688/hls/4/index.m3u8"
   },
   {
    "name": "赤峰新闻综合",
@@ -638,11 +622,6 @@
    "name": "楚雄新闻综合",
    "group": "地方台",
    "url": "http://hwapi.yntv.net/ew265l/848y54.m3u8"
-  },
-  {
-   "name": "福建少儿频道",
-   "group": "地方台",
-   "url": "http://ip1.xiaomidadi.cn:8004/pull/gxKimx73f16rgA4w/hls.m3u8"
   },
   {
    "name": "四平新闻综合",
@@ -675,24 +654,9 @@
    "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/3ffc4824dce54b92be185555923ce382/index.m3u8"
   },
   {
-   "name": "宜昌三峡综合",
-   "group": "地方台",
-   "url": "https://liveplay.ycrmt.cn/sxgd/zhpd.m3u8"
-  },
-  {
-   "name": "宜昌旅游生活",
-   "group": "地方台",
-   "url": "https://liveplay.ycrmt.cn/sxgd/lysh.m3u8"
-  },
-  {
    "name": "TV BRICS 中文",
    "group": "海外",
    "url": "https://chibrics.mediacdn.ru/cdn/brics/chinese/playlist.m3u8"
-  },
-  {
-   "name": "贵州卫视 4K",
-   "group": "4K8K频道",
-   "url": "https://gc6b9g2jvpee.gzstv.com/live/20261203zbtest_4K.m3u8"
   }
  ],
  "fail": {},
