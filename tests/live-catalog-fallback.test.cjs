@@ -26,7 +26,7 @@ test('bundled CCTV-1 uses the same official-only destination as the committed ch
   assert.ok(h.api.list().some(c=>c.name!==row.name && c.url));
 });
 test('fresh but wholly unusable cache cannot blank the library or suppress a refresh',async()=>{
-  const bad=JSON.stringify({at:Date.now(),channels:[{name:'broken',url:'http://example.test/clear'}]});
+  const bad=JSON.stringify({at:Date.now(),channels:[{name:'broken',url:'rtp://example.test/clear'}]});
   const h=setup(bad,{channels:[direct]});
   assert.ok(h.api.list().length>0);
   const result=await h.api.refresh(false);

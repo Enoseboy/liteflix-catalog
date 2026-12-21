@@ -83,7 +83,7 @@ CI 工作流 `.github/workflows/release.yml` 负责构建、签名、上传、�
 | 文件 | 结构 | 谁读 |
 |---|---|---|
 | `sources.json` | `{version, help, sites:[{id,name,api,on}]}` | 点播页，30 分钟热更新 |
-| `live.json` | `{version, channels:[{name,group,url?,page?}], fail, checked}` | 直播页；有 `url` 才直连，只有 `page` 走官网兜底 |
+| `live.json` | `{version, channels:[{name,group,url?,page?}], fail, checked}` | 直播页；有 `url` 才直连，只有 `page` 走官网兜底。`url` 允许 http（2.7.7+ 走壳内 `/__proxy` 转发；旧版客户端自动忽略 http 源），`page` 只收 https |
 | `nurture.json` | `{version, items:{key:{…deadSince,tries,lastTry,why}}}` | 只在 CI 里用，App 不读 |
 | `catalog.json` | `{version, updated, source, items, rails, rankings, calendar}` | 片库热更新 |
 | `latest.json` | `{version, size, url, notes, updated}` | 检查更新；`notes` 用 `\n` 分行 |

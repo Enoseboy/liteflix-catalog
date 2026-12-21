@@ -1,3 +1,10 @@
+## 2026-12-21 | 2.7.7：App 内本地代理（/__proxy）—— 解锁 http 明文直播/点播源
+
+- 安卓壳：`MainActivity.java` 新增 `serveProxy`，页面请求 `https://appassets.androidplatform.net/__proxy?u=<上游地址>` → `shouldInterceptRequest` 用原生 HttpURLConnection 去取（可 http 明文、跟重定向、支持 Range），m3u8 里的子清单/分片/密钥 URI 改写为同样的代理地址；页面仍为 https 同源，不改 `usesCleartextTraffic`、不用 127.0.0.1 服务。
+- 页面：`app.js` 加 `throughProxy(url)`（仅 `http://` 走代理），直播 `playLive` 与点播 `mountDirect` 的 hls.loadSource / v.src 都接入；`live.js` 的 `usable()` 放宽为 http/https（`page` 仍只收 https）。
+- 测试：新增 `tests/live-http-proxy.test.cjs`；`live-catalog-fallback` 的“不可用缓存”样例改用 `rtp://`；`live-startup-phases` 切片包含 `throughProxy` → `node --test` 126/126。
+- 校验：`javac -source 8 -target 8 -cp android.jar` 编译通过。发 2.7.7，真机验代理后另提 live.json 加 http/新 https 源。
+
 ## 2026-12-21 | 2.7.6：WebView 收不到 online 事件 → 原生 NetworkCallback 派发
 
 - 2.7.5 真机复查：Android WebView 里 `navigator.onLine` 恒为 true，`online`/`offline` 事件从不触发（同时 `dumpsys connectivity` 默认网络确为 none → 119）。所有基于 `online` 的重试（点播/直播）在真机都是死代码；上一测直播的“自动重连”实际是 `exhausted` 的 20 秒定时重试。

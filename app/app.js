@@ -1859,10 +1859,10 @@
         }
         failed();
       });
-      hls.loadSource(res.url);
+      hls.loadSource(throughProxy(res.url));
       hls.attachMedia(v);
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
-      v.src = res.url;
+      v.src = throughProxy(res.url);
       nudge();
     } else {
       setStatus('fail', '这台设备不支持 HLS 直连，可手动选网页线路');
@@ -3133,6 +3133,13 @@
     liveUi(false);
   }
 
+  // http 明文源走安卓壳里的本地代理（https 同源转发，m3u8 里的分片地址由壳改写）；https 原样用。
+  function throughProxy(url) {
+    const s = String(url || '');
+    if (!/^http:\/\//i.test(s)) return s;
+    return 'https://appassets.androidplatform.net/__proxy?u=' + encodeURIComponent(s);
+  }
+
   function playLive(url,flow,token){
     const old=$('#lvVideo');if(!old)return;
     const v=old.cloneNode(false);old.replaceWith(v);syncLivePlayButton();
@@ -3169,13 +3176,13 @@
       else if(event==='ended')setLiveStage('ended');
       else if(event==='error'){setLiveStage('error');flow.fail(token,'fatal');}
     });
-    if(!(window.Hls&&window.Hls.isSupported())){v.src=url;play();return;}
+    if(!(window.Hls&&window.Hls.isSupported())){v.src=throughProxy(url);play();return;}
     const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
     state.liveHls=hls;
     hls.on(window.Hls.Events.ERROR,(_,data)=>{if(current()&&data?.fatal)flow.fail(token,'fatal');});
     hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{advance(1);play();});
     hls.on(window.Hls.Events.FRAG_BUFFERED,()=>advance(2));
-    hls.loadSource(url);hls.attachMedia(v);
+    hls.loadSource(throughProxy(url));hls.attachMedia(v);
   }
 
   function destroyLive(){
