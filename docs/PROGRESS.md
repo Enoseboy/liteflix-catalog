@@ -1,3 +1,11 @@
+## 2026-12-21 | WP-A0 待验真机：断网保留 ✅ / 直播联网重试 ✅ / 点播联网不重试则修（2.7.5）
+
+- 真机（2.7.4，小米 14 Pro，`svc wifi disable/enable`）验 WP-A0 待验项，详 [debug/2026-12-21-wp-a0-device.md](debug/2026-12-21-wp-a0-device.md)：点播断网保留播放器（「当前线路播放失败，可继续等、重试或手动换线」）✅；手动重试续播到停点附近（986.3s / 停 988.5s）✅；直播断网→「直播中断，将重试当前台（2/5/10 秒）」→「本频道暂无可用线路…」✅，恢复联网后 `online` 触发重试 ✅。
+- **修**：点播在 `blocked` 态（`autoFallback:false`，线路播放失败/启动超时）收到 `online` 不重试，与 AGENTS.md「恢复联网后自动重试」不符。`app/playback-recovery.js` 的 `online()` 增加 `blocked && attempt` → `begin(attempt.line,'online')`：只重试当前线路、不自动换线，带已确认进度 checkpoint。
+- 测试：`tests/vod-manual-buffer.test.cjs` 改为「联网只重试当前线路且带 checkpoint，绝不换线」；`node --test` 124/124。
+- 发版：推 `app/**` 触发 release → 2.7.5；真机复验待做（断网→恢复后无需手动点重试即自动续播）。
+- 备查：第一次复现时手动点「重试当前线路」落在 79.5s（停点 364.4s），第二次复现正确（986.3s），未再复现。
+
 ## 2026-12-20 | 直播候选补扫收尾 + WP-A0 网络规则归档
 
 - 补扫剩下的 4 个 https 候选：`event.pull.hebtv.com/jishi/cp1|cp2.m3u8`（挂 CCTV-13/14 名）手机能出画 1920×1080 但画面是 TVU 测试卡（Source: XMT_T05 / HB_TVU02）→ PR #20 加入试、PR #21 回退，version → 2026.12.20-kaiduan10，live 121 台（72 站内 / 49 仅官网）；`p2.bdstatic.com` 的 CCTV-2 推流 404；`streamlock` 的人间卫视手机 fetch 卡死超时。三条已记进 TODO 别再收。
