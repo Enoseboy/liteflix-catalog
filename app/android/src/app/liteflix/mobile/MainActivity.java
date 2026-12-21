@@ -3,6 +3,9 @@ package app.liteflix.mobile;
 import android.app.Activity;
 import android.os.Bundle;
 import android.net.Uri;
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkRequest;
 import android.graphics.Color;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -18,6 +21,7 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private ConnectivityManager.NetworkCallback netCallback;
     private View fullScreenView;
     private boolean qa;
     private byte[] qaClip;
@@ -812,6 +816,26 @@ public class MainActivity extends Activity {
         }
         web.addJavascriptInterface(new Bridge(), "LiteFlixNative");
 
+        // WebView 不会收到系统的 online/offline 事件（navigator.onLine 恒为 true），
+        // 这里用系统网络回调代替：只要有网络可用就向页面派发一次 online，
+        // 播放器的恢复逻辑只把它当作「重试当前线路/当前台」的信号，不区分网络类型。
+        try {
+            final ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+                    @Override public void onAvailable(android.net.Network network) {
+                        runOnUiThread(() -> {
+                            try { if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('online'))", null); }
+                            catch (Throwable t) { /* 页面已销毁时忽略 */ }
+                        });
+                    }
+                };
+                if (android.os.Build.VERSION.SDK_INT >= 24) cm.registerDefaultNetworkCallback(cb);
+                else cm.registerNetworkCallback(new NetworkRequest.Builder().build(), cb);
+                netCallback = cb;
+            }
+        } catch (Throwable t) { /* 网络回调只用于加快重试，注册失败不影响播放 */ }
+
         // 安装结果：系统需要用户点「安装」时把那个界面拉起来
         android.content.BroadcastReceiver installRx = new android.content.BroadcastReceiver() {
             @Override public void onReceive(android.content.Context ctx, android.content.Intent i) {
@@ -854,5 +878,13 @@ public class MainActivity extends Activity {
             if (!"true".equals(value)) runOnUiThread(() -> { if (web.canGoBack()) web.goBack(); else MainActivity.super.onBackPressed(); });
         });
     }
-    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        try {
+            if (netCallback != null) {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(netCallback);
+            }
+        } catch (Throwable t) { /* 退出时忽略 */ }
+        web.destroy(); super.onDestroy();
+    }
 }

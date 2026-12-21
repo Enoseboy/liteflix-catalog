@@ -1,6 +1,13 @@
+## 2026-12-21 | 2.7.6：WebView 收不到 online 事件 → 原生 NetworkCallback 派发
+
+- 2.7.5 真机复查：Android WebView 里 `navigator.onLine` 恒为 true，`online`/`offline` 事件从不触发（同时 `dumpsys connectivity` 默认网络确为 none → 119）。所有基于 `online` 的重试（点播/直播）在真机都是死代码；上一测直播的“自动重连”实际是 `exhausted` 的 20 秒定时重试。
+- 另记：只关 Wi‑Fi 不关飞行模式时手机会切蜂窝，`navigator.onLine` 仍 true（不算断网）。
+- 修：`MainActivity.java` 注册 `ConnectivityManager.NetworkCallback`，`onAvailable` 时 `evaluateJavascript("window.dispatchEvent(new Event('online'))")`（不区分网络类型，只作重试信号）；`onDestroy` 注销；`AndroidManifest.xml` 加 `ACCESS_NETWORK_STATE`。
+- 校验：`javac -source 8 -target 8 -cp android.jar` 编译通过；清单 XML 合法；`node --test` 124/124。推 `app/**` 自动发 2.7.6，真机复验待做。
+
 ## 2026-12-21 | WP-A0 待验真机：断网保留 ✅ / 直播联网重试 ✅ / 点播联网不重试则修（2.7.5）
 
-- 真机（2.7.4，小米 14 Pro，`svc wifi disable/enable`）验 WP-A0 待验项，详 [debug/2026-12-21-wp-a0-device.md](debug/2026-12-21-wp-a0-device.md)：点播断网保留播放器（「当前线路播放失败，可继续等、重试或手动换线」）✅；手动重试续播到停点附近（986.3s / 停 988.5s）✅；直播断网→「直播中断，将重试当前台（2/5/10 秒）」→「本频道暂无可用线路…」✅，恢复联网后 `online` 触发重试 ✅。
+- 真机（2.7.4，小米 14 Pro，`svc wifi disable/enable`）验 WP-A0 待验项，详 [debug/2026-12-21-wp-a0-device.md](debug/2026-12-21-wp-a0-device.md)：点播断网保留播放器（「当前线路播放失败，可继续等、重试或手动换线」）✅；手动重试续播到停点附近（986.3s / 停 988.5s）✅；直播断网→「直播中断，将重试当前台（2/5/10 秒）」→「本频道暂无可用线路…」✅，恢复联网后自动重连（当时当成 `online`，实为 20 秒定时重试，见上条）。
 - **修**：点播在 `blocked` 态（`autoFallback:false`，线路播放失败/启动超时）收到 `online` 不重试，与 AGENTS.md「恢复联网后自动重试」不符。`app/playback-recovery.js` 的 `online()` 增加 `blocked && attempt` → `begin(attempt.line,'online')`：只重试当前线路、不自动换线，带已确认进度 checkpoint。
 - 测试：`tests/vod-manual-buffer.test.cjs` 改为「联网只重试当前线路且带 checkpoint，绝不换线」；`node --test` 124/124。
 - 发版：推 `app/**` 触发 release → 2.7.5；真机复验待做（断网→恢复后无需手动点重试即自动续播）。
