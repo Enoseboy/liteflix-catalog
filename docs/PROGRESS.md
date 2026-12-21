@@ -1,3 +1,9 @@
+## 2026-12-21 | 2.7.8：代理的 http 上游改原始 Socket（HttpURLConnection 也被明文策略拦）
+
+- 2.7.7 真机测：https 上游经 `/__proxy` 返回 200（m3u8 改写正常），但所有 http 上游都是 502。原因：`usesCleartextTraffic=false` 不只拦 WebView，也拦原生 `HttpURLConnection`。
+- 改：`MainActivity.java` 新增 `fetchRawHttp`（原始 `Socket` 发 HTTP/1.1 GET，处理重定向、Content-Length、chunked、上限 32MB）与 `fetchHttps`（仍用 HttpURLConnection）；`serveProxy` 按协议分流。不放开全局明文、不动清单权限。
+- 校验：`javac -source 8 -target 8` 编译通过；`node --test` 126/126。
+
 ## 2026-12-21 | 2.7.7：App 内本地代理（/__proxy）—— 解锁 http 明文直播/点播源
 
 - 安卓壳：`MainActivity.java` 新增 `serveProxy`，页面请求 `https://appassets.androidplatform.net/__proxy?u=<上游地址>` → `shouldInterceptRequest` 用原生 HttpURLConnection 去取（可 http 明文、跟重定向、支持 Range），m3u8 里的子清单/分片/密钥 URI 改写为同样的代理地址；页面仍为 https 同源，不改 `usesCleartextTraffic`、不用 127.0.0.1 服务。
