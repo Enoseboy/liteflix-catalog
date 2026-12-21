@@ -1,7 +1,7 @@
 {
-  "version": "2.7.4",
+  "version": "2.7.5",
   "size": 505440,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.4.apk",
-  "notes": "feat(live): add CCTV-9 and Sansha TV official pages; whitelist hnntv.cn [skip ci]",
-  "updated": "2026-12-20"
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.5.apk",
+  "notes": "fix(player): retry selected VOD line when network returns",
+  "updated": "2026-12-21"
 }
