@@ -1,7 +1,7 @@
 {
-  "version": "2.7.6",
-  "size": 505440,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.6.apk",
-  "notes": "fix(android): dispatch online event from network callback so recovery retries work",
+  "version": "2.7.7",
+  "size": 509536,
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.7.apk",
+  "notes": "feat(android): in-app proxy for http streams (m3u8 rewrite + native fetch)",
   "updated": "2026-12-21"
 }
