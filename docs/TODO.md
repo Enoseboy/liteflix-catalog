@@ -55,7 +55,7 @@
   - 本地一条命令也行：`python tools/probe_live.py` / `python tools/probe_sources.py --pool candidates.json`
 
 - [ ] **更全的直播频道**（2.5.0 已收核心 16 台，剩下的等上面那条反代）
-  - 现状：**131 个台**（2026-12-21：App 内代理上线后扫 iptv-org 中国清单 +17 台，真机逐个点开 11 通过 / 8 失败已移除（HEVC-in-TS ×6：海峡卫视/厦门卫视/福建少儿/潮州公共/贵州卫视4K/湖南卫视；https 无 CORS ×2：宜昌两个）→ live 138 → 131，站内线路 83 / 仅官网 48，version `2026.12.21-kaiduan12`）；此前 121 台（2026-12-20 晚 +16 抽验 9 过 7 移；站内 72 / 49）
+  - 现状：**131 个台（84 站内线路 / 47 仅官网，version `2026.12.21-kaiduan13`）**（2026-12-21：App 内代理上线后扫 iptv-org 中国清单 + fanmingming index/itv：iptv-org +17 真机 11 过 / 8 移（HEVC-in-TS ×6、无 CORS ×2）；fanmingming 只 浙江卫视 一条可用（官方 `http://ali-m-l.cztv.com/…/channel001/1080p.m3u8`，真机 1920×1080 出画））；此前 121 台（2026-12-20 晚 +16 抽验 9 过 7 移；站内 72 / 49）
   - 还缺：CCTV-4 欧洲/美洲已收；更多地方台 / 4K 台待找 https 直链（2026-12-20 已扫公开清单一轮：38 候选 → 26 通过 → 收 16）
   - 2026-12-20 晚补扫剩下的 https 候选：`event.pull.hebtv.com/jishi/cp1/cp2.m3u8` 能出画但画面是 **TVU 测试卡**（不是 CCTV-13/14 节目，已回退）；`p2.bdstatic.com` 的 CCTV-2 推流 404；`5ddce30eb4b55.streamlock.net` 的人间卫视手机 fetch 卡死。这三条**别再收**
   - 2026-12-21 新增（真机通过）：康巴卫视、赤峰新闻综合、楚雄新闻综合、四平新闻综合、通化新闻综合、吉林市新闻综合、吉林生活频道、吉林影视、吉林乡村频道、TV BRICS 中文（其中前 5 个是 http 走壳内 `/__proxy`，后几个 https）+ 内蒙古卫视直链（854×641，蒙语版）；湖南卫视 mgtv 直链也是 HEVC 已回退仅官网
