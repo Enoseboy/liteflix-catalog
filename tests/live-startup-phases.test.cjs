@@ -7,7 +7,7 @@ function mount(native=false){
  const flow={current:()=>active,arm:()=>{},progressed:()=>{},fail:()=>{}};
  class H {static Events={ERROR:'error',MANIFEST_PARSED:'manifest',FRAG_BUFFERED:'data'};static isSupported(){return !native} on(k,f){he[k]=f}loadSource(){}attachMedia(){}}
  const state={liveRecovery:flow,liveUserPaused:false};const ctx={window:{Hls:H},state,syncLivePlayButton(){},syncLiveBars(){},$:()=>current,setLiveWaiting:x=>log.push(x),setLiveStage:x=>stage.push(x),observePlayback:(v,g,f)=>media=f};
- const code=src.slice(src.indexOf('  function playLive(url'),src.indexOf('  function destroyLive()'));vm.runInNewContext(code+';playLive',ctx)('https://example.invalid/mock',flow,1);
+ const code=src.slice(src.indexOf('  function throughProxy(url'),src.indexOf('  function destroyLive()'));vm.runInNewContext(code+';playLive',ctx)('https://example.invalid/mock',flow,1);
  return {ev,he,log,stage,state,media:x=>media(x),end:()=>active=false};
 }
 test('live overlay distinguishes manifest, media and confirmed picture without regressing or claiming playback early',()=>{

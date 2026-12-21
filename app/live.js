@@ -1,7 +1,8 @@
 /*
  * 直播频道：数据从仓库的 live.json 拉，30 分钟缓存一份；拉不到就用壳子里自带的几条。
- * 只收 https 的频道：壳子设了 usesCleartextTraffic="false"，http 的流在 WebView 里直接被拦。
- * 名单里每条都实测过「能取到 #EXTM3U + 带 Access-Control-Allow-Origin」，否则 hls.js 播不了。
+ * url 允许 http/https：http 明文源由壳子里的本地代理（/__proxy）转发，页面仍是 https 同源；
+ * （2.7.7 以前只收 https，旧版客户端会自动忽略 http 源）
+ * 名单里每条都实测过「能取到 #EXTM3U + 带视频轨」，否则 hls.js 播不了。
  */
 (function (global) {
   'use strict';
@@ -51,16 +52,20 @@
   }
 
   function usable(url) {
+    return /^https?:\/\//i.test(String(url || ''));
+  }
+
+  function usablePage(url) {
     return /^https:\/\//i.test(String(url || ''));
   }
 
   function clean(list) {
     return (list || [])
-      .filter((c) => c && c.name && (usable(c.url) || usable(c.page)))
+      .filter((c) => c && c.name && (usable(c.url) || usablePage(c.page)))
       .map((c) => {
         const out = { name: String(c.name).slice(0, 24), group: c.group || '其他' };
         if (usable(c.url)) out.url = c.url;
-        if (usable(c.page)) out.page = c.page;
+        if (usablePage(c.page)) out.page = c.page;
         out.type = out.url ? 'hls' : 'page';
         return out;
       });

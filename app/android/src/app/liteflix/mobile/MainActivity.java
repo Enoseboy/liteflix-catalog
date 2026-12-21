@@ -666,6 +666,110 @@ public class MainActivity extends Activity {
         }
     }
 
+    // App 内本地代理：页面请求 https://appassets.androidplatform.net/__proxy?u=<上游地址>，
+    // 壳子用原生 HTTP 去取（能取 http 明文源），m3u8 里的子清单/分片/密钥 URI 改写成同样的代理地址，
+    // 页面仍是 https 同源，不需要放开明文流量。
+    private static final String PROXY_PATH = "/__proxy";
+    private static final java.util.regex.Pattern M3U8_URI = java.util.regex.Pattern.compile("URI=\"([^\"]+)\"");
+
+    private static String proxied(String url) {
+        return "https://" + HOST + PROXY_PATH + "?u=" + Uri.encode(url, "");
+    }
+
+    private static String rewriteM3u8(String text, String baseUrl) {
+        StringBuilder sb = new StringBuilder(text.length() + 256);
+        String[] lines = text.split("\r?\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String ln = lines[i], t = ln.trim();
+            if (!t.isEmpty()) {
+                if (t.startsWith("#")) {
+                    java.util.regex.Matcher m = M3U8_URI.matcher(ln);
+                    StringBuffer out = new StringBuffer();
+                    while (m.find()) {
+                        String abs = resolveUrl(baseUrl, m.group(1));
+                        m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement("URI=\"" + proxied(abs) + "\""));
+                    }
+                    m.appendTail(out);
+                    sb.append(out);
+                } else {
+                    sb.append(proxied(resolveUrl(baseUrl, t)));
+                }
+            }
+            if (i < lines.length - 1) sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static byte[] readLimited(java.io.InputStream in, int max) throws java.io.IOException {
+        try (java.io.InputStream src = in; java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = src.read(buf)) != -1) {
+                out.write(buf, 0, n);
+                if (out.size() >= max) break;
+            }
+            return out.toByteArray();
+        }
+    }
+
+    private WebResourceResponse serveProxy(Uri uri, WebResourceRequest request) {
+        String cur = uri.getQueryParameter("u");
+        if (cur == null || cur.isEmpty()) return localError(400, "Bad Request");
+        try {
+            for (int hop = 0; hop < 6; hop++) {
+                java.net.URL u = new java.net.URL(cur);
+                String proto = u.getProtocol();
+                if (!"http".equals(proto) && !"https".equals(proto)) return localError(400, "Bad Scheme");
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(15000);
+                c.setInstanceFollowRedirects(false);
+                c.setRequestProperty("User-Agent", UA);
+                c.setRequestProperty("Accept", "*/*");
+                java.util.Map<String, String> rh = request.getRequestHeaders();
+                String range = rh == null ? null : rh.get("Range");
+                if (range != null && !range.isEmpty()) c.setRequestProperty("Range", range);
+                int code = c.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = c.getHeaderField("Location");
+                    c.disconnect();
+                    if (loc == null) return localError(502, "Redirect without location");
+                    cur = resolveUrl(cur, loc);
+                    continue;
+                }
+                if (code != 200 && code != 206) { c.disconnect(); return localError(502, "Upstream " + code); }
+                String ctype = c.getContentType();
+                String lower = cur.toLowerCase(java.util.Locale.ROOT);
+                boolean maybeList = (ctype != null && ctype.toLowerCase(java.util.Locale.ROOT).contains("mpegurl"))
+                        || lower.contains("m3u8");
+                java.util.Map<String, String> h = new java.util.HashMap<>();
+                h.put("Access-Control-Allow-Origin", "*");
+                h.put("Cache-Control", "no-store");
+                if (code == 206) {
+                    String cr = c.getHeaderField("Content-Range");
+                    if (cr != null) h.put("Content-Range", cr);
+                }
+                if (maybeList) {
+                    byte[] raw = readLimited(c.getInputStream(), 1024 * 1024);
+                    c.disconnect();
+                    String text = new String(raw, "UTF-8");
+                    if (text.contains("#EXTM3U")) {
+                        String out = rewriteM3u8(text, cur);
+                        return new WebResourceResponse("application/vnd.apple.mpegurl", "UTF-8", 200, "OK", h,
+                                new java.io.ByteArrayInputStream(out.getBytes("UTF-8")));
+                    }
+                    String mime0 = ctype == null ? "application/octet-stream" : ctype.split(";")[0].trim();
+                    return new WebResourceResponse(mime0, null, 200, "OK", h, new java.io.ByteArrayInputStream(raw));
+                }
+                String mime = ctype == null ? "application/octet-stream" : ctype.split(";")[0].trim();
+                return new WebResourceResponse(mime, null, code, code == 206 ? "Partial Content" : "OK", h, c.getInputStream());
+            }
+            return localError(502, "Too many redirects");
+        } catch (Exception e) {
+            return localError(502, "Proxy error");
+        }
+    }
+
     // 把本地缓存当成一个 https 站点回应给页面（hls.js 直接当普通 URL 拉）
     private WebResourceResponse serveOffline(Uri uri) {
         try {
@@ -773,6 +877,7 @@ public class MainActivity extends Activity {
                 if (isAd(uri)) return blocked();
                 if (!HOST.equals(uri.getHost())) return null;
                 String path = uri.getPath();
+                if (PROXY_PATH.equals(path)) return serveProxy(uri, request);
                 if ("/qa-a.mp4".equals(path) || "/qa-b.mp4".equals(path)) return qa ? qaMedia(request) : localError(404, "Not Found");
                 if ("/qa-error.mp4".equals(path)) return localError(qa ? 503 : 404, qa ? "Service Unavailable" : "Not Found");
                 if (("/qa.html".equals(path) && !qa) || "/qa.mp4".equals(path)) return localError(404, "Not Found");
