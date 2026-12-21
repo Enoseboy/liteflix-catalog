@@ -3,14 +3,20 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {create,bufferAhead,vodBufferGoal}=require('../app/playback-recovery.js');
 const A={key:'A',kind:'direct'},B={key:'B',kind:'direct'},W={key:'W',kind:'web'};
-test('manual VOD never falls back, online alone does nothing, explicit retry and switch still work',()=>{
+test('manual VOD never falls back; reconnect retries only the selected line with its checkpoint',()=>{
  const started=[], blocked=[]; let online,timeout;
  const c=create({mode:'vod',autoFallback:false,onBlocked:x=>blocked.push(x),onStart:x=>started.push(x),events:{addEventListener:(k,f)=>online=f,removeEventListener(){}},clock:{now:()=>0,set:f=>(timeout=f,1),clear:()=>{timeout=null}}});
  const a=c.choose([A,B,W],A);
- c.arm(a);timeout();online();assert.deepEqual(started.map(x=>x.line.key),['A']);assert.equal(blocked.at(-1).reason,'startup-timeout');
+ c.arm(a);timeout();assert.equal(blocked.at(-1).reason,'startup-timeout');
  assert.equal(c.current(a),true);
- const b=c.retry();assert.deepEqual(started.map(x=>x.line.key),['A','A']);
- c.progressed(b,{at:31});c.fail(b,'stall');online();assert.deepEqual(started.map(x=>x.line.key),['A','A']);
+ online();assert.deepEqual(started.map(x=>x.line.key),['A','A']);
+ assert.equal(c.current(a),false);
+ const r=started.at(-1).token;c.progressed(r,{at:31});
+ c.fail(r,'stall');assert.equal(blocked.at(-1).reason,'stall');
+ online();assert.deepEqual(started.map(x=>x.line.key),['A','A','A']);assert.equal(started.at(-1).checkpoint.at,31);
+ assert.equal(c.retry(),undefined);
+ c.fail(started.at(-1).token,'fatal');assert.equal(blocked.at(-1).reason,'fatal');
+ c.retry();assert.deepEqual(started.map(x=>x.line.key),['A','A','A','A']);
  c.choose([A,B,W],B,{manual:true,keepCheckpoint:true});assert.equal(started.at(-1).checkpoint.at,31);
  const w=c.choose([A,B,W],W,{manual:true});c.fail(w,'fatal');online();assert.equal(started.at(-1).line,W);
 });

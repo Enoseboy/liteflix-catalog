@@ -117,6 +117,7 @@
       if(held||!active)return;
       if(wait?.kind==='same-channel'&&liveCurrent)begin(liveCurrent,'online');
       else if(wait?.kind==='exhausted')again('online');
+      else if(wait?.kind==='blocked'&&attempt)begin(attempt.line,'online');
     }
     function choose(lines,choice,{manual:user=false,keepCheckpoint=false,checkpoint}={}){
       if(!active)return;
