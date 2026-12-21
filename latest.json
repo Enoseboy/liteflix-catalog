@@ -1,7 +1,7 @@
 {
-  "version": "2.7.5",
+  "version": "2.7.6",
   "size": 505440,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.5.apk",
-  "notes": "fix(player): retry selected VOD line when network returns",
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.6.apk",
+  "notes": "fix(android): dispatch online event from network callback so recovery retries work",
   "updated": "2026-12-21"
 }
