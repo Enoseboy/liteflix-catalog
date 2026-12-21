@@ -1,3 +1,12 @@
+## 2026-12-21 | 2.7.8 真机验代理 + live 121→131（kaiduan11 → kaiduan12）
+
+- 代理（2.7.8）真机：页面 `fetch('/__proxy?u=…')` 取 http m3u8 → 200 且 m3u8 内地址已改写为 `https://appassets.androidplatform.net/__proxy?u=…`；经代理取分片 5.2MB TS（首字节 0x47，mime video/mp2t）。https 上游直接走（不经代理）。
+- live.json（PR #27 / #28）：iptv-org 中国清单实测 → +17 台（10 个 http 走代理 + 7 个新 https），另给 湖南卫视 / 内蒙古卫视 挂直链 → 真机逐个点开 19 个：**11 通过 / 8 失败**。
+  - 通过：康巴卫视、赤峰新闻综合、楚雄新闻综合、四平新闻综合、通化新闻综合、吉林市新闻综合、吉林生活频道、吉林影视、吉林乡村频道、TV BRICS 中文、内蒙古卫视（NNTV 854×641 截图确认）。
+  - 失败（HEVC-in-TS，hls.js `Unsupported HEVC in M2TS found`）：海峡卫视、厦门卫视、福建少儿频道、潮州公共频道、贵州卫视 4K、湖南卫视；失败（https 无 ACAO，fetch 被 CORS 拦）：宜昌三峡综合、宜昌旅游生活 → 移除，湖南卫视退回仅官网。
+- 最终 live 131 台（83 站内 / 48 仅官网），version `2026.12.21-kaiduan12`；手机已刷新确认 131/83。
+- 另：2.7.6 真机复测片头早期（切第 2 集 t=0.18s 断网 → 停在 14.79s）：**不误换线**、恢复后自动续播 14.68s。
+
 ## 2026-12-21 | 2.7.8：代理的 http 上游改原始 Socket（HttpURLConnection 也被明文策略拦）
 
 - 2.7.7 真机测：https 上游经 `/__proxy` 返回 200（m3u8 改写正常），但所有 http 上游都是 502。原因：`usesCleartextTraffic=false` 不只拦 WebView，也拦原生 `HttpURLConnection`。
