@@ -3,7 +3,7 @@
 - 2.7.5 真机复查：Android WebView 里 `navigator.onLine` 恒为 true，`online`/`offline` 事件从不触发（同时 `dumpsys connectivity` 默认网络确为 none → 119）。所有基于 `online` 的重试（点播/直播）在真机都是死代码；上一测直播的“自动重连”实际是 `exhausted` 的 20 秒定时重试。
 - 另记：只关 Wi‑Fi 不关飞行模式时手机会切蜂窝，`navigator.onLine` 仍 true（不算断网）。
 - 修：`MainActivity.java` 注册 `ConnectivityManager.NetworkCallback`，`onAvailable` 时 `evaluateJavascript("window.dispatchEvent(new Event('online'))")`（不区分网络类型，只作重试信号）；`onDestroy` 注销；`AndroidManifest.xml` 加 `ACCESS_NETWORK_STATE`。
-- 校验：`javac -source 8 -target 8 -cp android.jar` 编译通过；清单 XML 合法；`node --test` 124/124。推 `app/**` 自动发 2.7.6，真机复验待做。
+- 校验：`javac -source 8 -target 8 -cp android.jar` 编译通过；清单 XML 合法；`node --test` 124/124。已发 2.7.6 并真机复验：点播断网→blocked→恢复后收到 online → 自动重试并续播（停点 295.7s → 295.6s，1920×1080）；直播恢复后立即重连出画 1280×720。
 
 ## 2026-12-21 | WP-A0 待验真机：断网保留 ✅ / 直播联网重试 ✅ / 点播联网不重试则修（2.7.5）
 
