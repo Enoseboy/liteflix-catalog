@@ -667,10 +667,17 @@ public class MainActivity extends Activity {
     }
 
     // App 内本地代理：页面请求 https://appassets.androidplatform.net/__proxy?u=<上游地址>，
-    // 壳子用原生 HTTP 去取（能取 http 明文源），m3u8 里的子清单/分片/密钥 URI 改写成同样的代理地址，
+    // 壳子用原生 HTTP 去取，m3u8 里的子清单/分片/密钥 URI 改写成同样的代理地址，
     // 页面仍是 https 同源，不需要放开明文流量。
+    // 注意：usesCleartextTraffic=false 也会拦掉原生 HttpURLConnection 的 http 请求，
+    // 所以 http 上游用原始 Socket 自己发 HTTP/1.1 GET（https 仍走 HttpURLConnection）。
     private static final String PROXY_PATH = "/__proxy";
+    private static final int MAX_UPSTREAM = 32 * 1024 * 1024;
     private static final java.util.regex.Pattern M3U8_URI = java.util.regex.Pattern.compile("URI=\"([^\"]+)\"");
+
+    private static final class Upstream {
+        int code; String location; String contentType; String contentRange; byte[] body;
+    }
 
     private static String proxied(String url) {
         return "https://" + HOST + PROXY_PATH + "?u=" + Uri.encode(url, "");
@@ -712,57 +719,174 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static String readHttpLine(java.io.InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        int c, n = 0;
+        while ((c = in.read()) != -1) {
+            if (c == '\n') break;
+            if (c != '\r') b.write(c);
+            if (++n > 8192) break;
+        }
+        if (c == -1 && b.size() == 0) return null;
+        return new String(b.toByteArray(), "ISO-8859-1");
+    }
+
+    private static byte[] readHttpBody(java.io.InputStream in, long contentLength, boolean chunked, int max) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        if (chunked) {
+            for (;;) {
+                String line = readHttpLine(in);
+                if (line == null) break;
+                int semi = line.indexOf(';');
+                String hex = (semi >= 0 ? line.substring(0, semi) : line).trim();
+                if (hex.isEmpty()) continue;
+                long size;
+                try { size = Long.parseLong(hex, 16); } catch (Exception e) { break; }
+                if (size <= 0) break;
+                long left = size;
+                while (left > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                    if (n < 0) break;
+                    out.write(buf, 0, n); left -= n;
+                    if (out.size() >= max) return out.toByteArray();
+                }
+                readHttpLine(in);
+            }
+        } else if (contentLength >= 0) {
+            long left = contentLength;
+            while (left > 0) {
+                int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                if (n < 0) break;
+                out.write(buf, 0, n); left -= n;
+                if (out.size() >= max) break;
+            }
+        } else {
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+                if (out.size() >= max) break;
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static Upstream fetchRawHttp(java.net.URL u, String range) throws java.io.IOException {
+        String host = u.getHost();
+        int port = u.getPort() > 0 ? u.getPort() : 80;
+        String path = u.getFile();
+        if (path == null || path.isEmpty()) path = "/";
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress(host, port), 8000);
+            s.setSoTimeout(15000);
+            String hostHeader = (host.contains(":") ? "[" + host + "]" : host) + (port == 80 ? "" : ":" + port);
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(hostHeader).append("\r\n");
+            req.append("User-Agent: ").append(UA).append("\r\n");
+            req.append("Accept: */*\r\n");
+            if (range != null && !range.isEmpty()) req.append("Range: ").append(range).append("\r\n");
+            req.append("Connection: close\r\n\r\n");
+            java.io.OutputStream os = s.getOutputStream();
+            os.write(req.toString().getBytes("ISO-8859-1"));
+            os.flush();
+            java.io.InputStream in = new java.io.BufferedInputStream(s.getInputStream(), 16384);
+            String status = readHttpLine(in);
+            if (status == null || !status.startsWith("HTTP/")) throw new java.io.IOException("bad response");
+            String[] parts = status.split(" ");
+            if (parts.length < 2) throw new java.io.IOException("bad status");
+            Upstream up = new Upstream();
+            up.code = Integer.parseInt(parts[1].trim());
+            long clen = -1; boolean chunked = false;
+            String line;
+            while ((line = readHttpLine(in)) != null && !line.isEmpty()) {
+                int c = line.indexOf(':');
+                if (c <= 0) continue;
+                String k = line.substring(0, c).trim().toLowerCase(java.util.Locale.ROOT);
+                String v = line.substring(c + 1).trim();
+                if ("location".equals(k)) up.location = v;
+                else if ("content-type".equals(k)) up.contentType = v;
+                else if ("content-range".equals(k)) up.contentRange = v;
+                else if ("content-length".equals(k)) { try { clen = Long.parseLong(v); } catch (Exception e) { /* */ } }
+                else if ("transfer-encoding".equals(k) && v.toLowerCase(java.util.Locale.ROOT).contains("chunked")) chunked = true;
+            }
+            if (up.code == 200 || up.code == 206) up.body = readHttpBody(in, clen, chunked, MAX_UPSTREAM);
+            return up;
+        } finally {
+            try { s.close(); } catch (Exception e) { /* */ }
+        }
+    }
+
+    private static Upstream fetchHttps(java.net.URL u, String range) throws java.io.IOException {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+        try {
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(15000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Accept", "*/*");
+            if (range != null && !range.isEmpty()) c.setRequestProperty("Range", range);
+            int code = c.getResponseCode();
+            Upstream up = new Upstream();
+            up.code = code;
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                up.location = c.getHeaderField("Location");
+                return up;
+            }
+            if (code != 200 && code != 206) return up;
+            up.contentType = c.getContentType();
+            up.contentRange = c.getHeaderField("Content-Range");
+            up.body = readLimited(c.getInputStream(), MAX_UPSTREAM);
+            return up;
+        } finally {
+            try { c.disconnect(); } catch (Exception e) { /* */ }
+        }
+    }
+
+    private static Upstream fetchUpstream(java.net.URL u, String range) throws java.io.IOException {
+        String proto = u.getProtocol();
+        if ("http".equals(proto)) return fetchRawHttp(u, range);
+        if ("https".equals(proto)) return fetchHttps(u, range);
+        throw new java.io.IOException("bad scheme");
+    }
+
     private WebResourceResponse serveProxy(Uri uri, WebResourceRequest request) {
         String cur = uri.getQueryParameter("u");
         if (cur == null || cur.isEmpty()) return localError(400, "Bad Request");
         try {
+            java.util.Map<String, String> rh = request.getRequestHeaders();
+            String range = rh == null ? null : rh.get("Range");
             for (int hop = 0; hop < 6; hop++) {
                 java.net.URL u = new java.net.URL(cur);
                 String proto = u.getProtocol();
                 if (!"http".equals(proto) && !"https".equals(proto)) return localError(400, "Bad Scheme");
-                java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(15000);
-                c.setInstanceFollowRedirects(false);
-                c.setRequestProperty("User-Agent", UA);
-                c.setRequestProperty("Accept", "*/*");
-                java.util.Map<String, String> rh = request.getRequestHeaders();
-                String range = rh == null ? null : rh.get("Range");
-                if (range != null && !range.isEmpty()) c.setRequestProperty("Range", range);
-                int code = c.getResponseCode();
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    String loc = c.getHeaderField("Location");
-                    c.disconnect();
-                    if (loc == null) return localError(502, "Redirect without location");
-                    cur = resolveUrl(cur, loc);
+                Upstream up = fetchUpstream(u, range);
+                if (up.code == 301 || up.code == 302 || up.code == 303 || up.code == 307 || up.code == 308) {
+                    if (up.location == null) return localError(502, "Redirect without location");
+                    cur = resolveUrl(cur, up.location);
                     continue;
                 }
-                if (code != 200 && code != 206) { c.disconnect(); return localError(502, "Upstream " + code); }
-                String ctype = c.getContentType();
-                String lower = cur.toLowerCase(java.util.Locale.ROOT);
-                boolean maybeList = (ctype != null && ctype.toLowerCase(java.util.Locale.ROOT).contains("mpegurl"))
-                        || lower.contains("m3u8");
+                if (up.code != 200 && up.code != 206) return localError(502, "Upstream " + up.code);
+                byte[] body = up.body == null ? new byte[0] : up.body;
                 java.util.Map<String, String> h = new java.util.HashMap<>();
                 h.put("Access-Control-Allow-Origin", "*");
                 h.put("Cache-Control", "no-store");
-                if (code == 206) {
-                    String cr = c.getHeaderField("Content-Range");
-                    if (cr != null) h.put("Content-Range", cr);
-                }
+                if (up.code == 206 && up.contentRange != null) h.put("Content-Range", up.contentRange);
+                String ctype = up.contentType;
+                boolean maybeList = (ctype != null && ctype.toLowerCase(java.util.Locale.ROOT).contains("mpegurl"))
+                        || cur.toLowerCase(java.util.Locale.ROOT).contains("m3u8");
                 if (maybeList) {
-                    byte[] raw = readLimited(c.getInputStream(), 1024 * 1024);
-                    c.disconnect();
-                    String text = new String(raw, "UTF-8");
+                    String text = new String(body, "UTF-8");
                     if (text.contains("#EXTM3U")) {
                         String out = rewriteM3u8(text, cur);
                         return new WebResourceResponse("application/vnd.apple.mpegurl", "UTF-8", 200, "OK", h,
                                 new java.io.ByteArrayInputStream(out.getBytes("UTF-8")));
                     }
-                    String mime0 = ctype == null ? "application/octet-stream" : ctype.split(";")[0].trim();
-                    return new WebResourceResponse(mime0, null, 200, "OK", h, new java.io.ByteArrayInputStream(raw));
                 }
                 String mime = ctype == null ? "application/octet-stream" : ctype.split(";")[0].trim();
-                return new WebResourceResponse(mime, null, code, code == 206 ? "Partial Content" : "OK", h, c.getInputStream());
+                return new WebResourceResponse(mime, null, up.code, up.code == 206 ? "Partial Content" : "OK", h,
+                        new java.io.ByteArrayInputStream(body));
             }
             return localError(502, "Too many redirects");
         } catch (Exception e) {
