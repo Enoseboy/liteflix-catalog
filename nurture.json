@@ -15,8 +15,8 @@
    "name": "安顺新闻综合",
    "group": "海外",
    "deadSince": "2026-12-17",
-   "tries": 9,
-   "lastTry": "2026-12-24 23:23 UTC",
+   "tries": 10,
+   "lastTry": "2026-12-25 23:18 UTC",
    "why": "子清单 TimeoutError"
   },
   {
@@ -24,10 +24,10 @@
    "name": "面包台",
    "group": "海外",
    "deadSince": "2026-12-20",
-   "tries": 6,
-   "lastTry": "2026-12-24 23:23 UTC",
+   "tries": 7,
+   "lastTry": "2026-12-25 23:18 UTC",
    "why": "清单 HTTP 404"
   }
  ],
- "updated": "2026-12-24 23:23 UTC"
+ "updated": "2026-12-25 23:18 UTC"
 }

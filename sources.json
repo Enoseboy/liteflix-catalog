@@ -67,6 +67,8 @@
    "on": true
   }
  ],
- "fail": {},
- "checked": "2026-12-24 23:21 UTC"
+ "fail": {
+  "zhzy": 1
+ },
+ "checked": "2026-12-25 23:17 UTC"
 }
