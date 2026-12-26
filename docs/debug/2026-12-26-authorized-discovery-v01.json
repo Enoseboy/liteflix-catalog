@@ -1,0 +1,649 @@
+{
+  "schema": 1,
+  "evidence": {
+    "prototype_general_last_round": {
+      "json_sha256": "586537d5b19902452f3a9e51a191d5e8a3c9937aa87e7c2ced68ec1c4c8f4e17",
+      "report": {
+        "actual_full_decode": 0,
+        "actual_independent_dual_routes": 0,
+        "actual_media_evidence": 0,
+        "actual_media_requests": 0,
+        "actual_phone": 0,
+        "actual_tv": 0,
+        "as_of": "2026-12-26T12:26:33.543191+00:00",
+        "cumulative_queued": 10,
+        "fixture": false,
+        "formal_available": 0,
+        "metadata_requests": 2,
+        "metadata_valid_pages": 2,
+        "mode": "publisher_metadata_review_only",
+        "new_candidates": [
+          {
+            "duration_s": null,
+            "first_seen": 1798287993,
+            "id": "nasa:DOCUMENTARY OUR ALIEN EARTH - UNDERSEA VOLCANOES OF SANTORINI_HD",
+            "item_page": "https://images.nasa.gov/details/DOCUMENTARY%20OUR%20ALIEN%20EARTH%20-%20UNDERSEA%20VOLCANOES%20OF%20SANTORINI_HD",
+            "last_seen": 1798287993,
+            "modified": "2024-08-22",
+            "probe_allowed": false,
+            "provider": "nasa",
+            "publish_allowed": false,
+            "publisher_id": "DOCUMENTARY OUR ALIEN EARTH - UNDERSEA VOLCANOES OF SANTORINI_HD",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://images.nasa.gov/details/DOCUMENTARY%20OUR%20ALIEN%20EARTH%20-%20UNDERSEA%20VOLCANOES%20OF%20SANTORINI_HD",
+            "title": "OUR ALIEN EARTH: The Undersea Volcanoes of Santorini, Greece"
+          },
+          {
+            "duration_s": null,
+            "first_seen": 1798287993,
+            "id": "nasa:Planetary Defenders Full Documentary",
+            "item_page": "https://images.nasa.gov/details/Planetary%20Defenders%20Full%20Documentary",
+            "last_seen": 1798287993,
+            "modified": "2025-04-16",
+            "probe_allowed": false,
+            "provider": "nasa",
+            "publish_allowed": false,
+            "publisher_id": "Planetary Defenders Full Documentary",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://images.nasa.gov/details/Planetary%20Defenders%20Full%20Documentary",
+            "title": "Planetary Defenders (NASA+ Original)"
+          },
+          {
+            "duration_s": 392,
+            "first_seen": 1798287993,
+            "id": "open-images:695605",
+            "item_page": "https://www.openbeelden.nl/media/695605",
+            "last_seen": 1798287993,
+            "modified": "2014-01-22",
+            "probe_allowed": false,
+            "provider": "open-images",
+            "publish_allowed": false,
+            "publisher_id": "695605",
+            "reviewed": false,
+            "rights_claim": "https://creativecommons.org/licenses/by-nc-nd/3.0/nl/",
+            "rights_evidence_url": "https://www.openbeelden.nl/media/695605",
+            "title": "Panna's en Akka's"
+          },
+          {
+            "duration_s": 106,
+            "first_seen": 1798287993,
+            "id": "open-images:693495",
+            "item_page": "https://www.openbeelden.nl/media/693495",
+            "last_seen": 1798287993,
+            "modified": "2014-01-15",
+            "probe_allowed": false,
+            "provider": "open-images",
+            "publish_allowed": false,
+            "publisher_id": "693495",
+            "reviewed": false,
+            "rights_claim": "https://creativecommons.org/licenses/by-nc-nd/3.0/nl/",
+            "rights_evidence_url": "https://www.openbeelden.nl/media/693495",
+            "title": "Panna's en Akka's"
+          },
+          {
+            "duration_s": 317,
+            "first_seen": 1798287993,
+            "id": "open-images:693622",
+            "item_page": "https://www.openbeelden.nl/media/693622",
+            "last_seen": 1798287993,
+            "modified": "2014-01-15",
+            "probe_allowed": false,
+            "provider": "open-images",
+            "publish_allowed": false,
+            "publisher_id": "693622",
+            "reviewed": false,
+            "rights_claim": "https://creativecommons.org/licenses/by-nc-nd/3.0/nl/",
+            "rights_evidence_url": "https://www.openbeelden.nl/media/693622",
+            "title": "Panna's en Akka's"
+          },
+          {
+            "duration_s": 2398,
+            "first_seen": 1798287993,
+            "id": "open-images:696056",
+            "item_page": "https://www.openbeelden.nl/media/696056",
+            "last_seen": 1798287993,
+            "modified": "2014-01-15",
+            "probe_allowed": false,
+            "provider": "open-images",
+            "publish_allowed": false,
+            "publisher_id": "696056",
+            "reviewed": false,
+            "rights_claim": "https://creativecommons.org/licenses/by-nc-nd/3.0/nl/",
+            "rights_evidence_url": "https://www.openbeelden.nl/media/696056",
+            "title": "Panna's en Akka's"
+          },
+          {
+            "duration_s": 26,
+            "first_seen": 1798287993,
+            "id": "open-images:19542",
+            "item_page": "https://www.openbeelden.nl/media/19542",
+            "last_seen": 1798287993,
+            "modified": "2014-01-08",
+            "probe_allowed": false,
+            "provider": "open-images",
+            "publish_allowed": false,
+            "publisher_id": "19542",
+            "reviewed": false,
+            "rights_claim": "https://creativecommons.org/publicdomain/mark/1.0/",
+            "rights_evidence_url": "https://www.openbeelden.nl/media/19542",
+            "title": "Petroleumbrand in Vlissingen (1924)"
+          },
+          {
+            "duration_s": 68,
+            "first_seen": 1798287993,
+            "id": "open-images:694427",
+            "item_page": "https://www.openbeelden.nl/media/694427",
+            "last_seen": 1798287993,
+            "modified": "2014-01-02",
+            "probe_allowed": false,
+            "provider": "open-images",
+            "publish_allowed": false,
+            "publisher_id": "694427",
+            "reviewed": false,
+            "rights_claim": "https://creativecommons.org/licenses/by-nc/3.0/nl/",
+            "rights_evidence_url": "https://www.openbeelden.nl/media/694427",
+            "title": "CRYSTAL by Daan Roosegaarde"
+          }
+        ],
+        "new_metadata_candidates": 8,
+        "publish_allowed": false,
+        "request_budget": 2,
+        "results": [
+          {
+            "connect_tls_dns_ms": 482,
+            "elapsed_ms": 1223,
+            "headers_elapsed_ms": 1223,
+            "http_status": 200,
+            "lane": "nasa-earth",
+            "metadata_bytes": 6854,
+            "queued": 2,
+            "returned": 3,
+            "state": "metadata_ok"
+          },
+          {
+            "connect_tls_dns_ms": 3303,
+            "elapsed_ms": 6498,
+            "headers_elapsed_ms": 4769,
+            "http_status": 200,
+            "lane": "open-images-history",
+            "metadata_bytes": 26997,
+            "queued": 6,
+            "returned": 8,
+            "state": "metadata_ok"
+          }
+        ],
+        "review_priority": [
+          {
+            "id": "open-images:696056",
+            "item_page": "https://www.openbeelden.nl/media/696056",
+            "probe_allowed": false,
+            "score": 50,
+            "title": "Panna's en Akka's"
+          },
+          {
+            "id": "open-images:693622",
+            "item_page": "https://www.openbeelden.nl/media/693622",
+            "probe_allowed": false,
+            "score": 35,
+            "title": "Panna's en Akka's"
+          },
+          {
+            "id": "open-images:695605",
+            "item_page": "https://www.openbeelden.nl/media/695605",
+            "probe_allowed": false,
+            "score": 35,
+            "title": "Panna's en Akka's"
+          },
+          {
+            "id": "open-images:19542",
+            "item_page": "https://www.openbeelden.nl/media/19542",
+            "probe_allowed": false,
+            "score": 20,
+            "title": "Petroleumbrand in Vlissingen (1924)"
+          },
+          {
+            "id": "open-images:693495",
+            "item_page": "https://www.openbeelden.nl/media/693495",
+            "probe_allowed": false,
+            "score": 20,
+            "title": "Panna's en Akka's"
+          },
+          {
+            "id": "open-images:694427",
+            "item_page": "https://www.openbeelden.nl/media/694427",
+            "probe_allowed": false,
+            "score": 20,
+            "title": "CRYSTAL by Daan Roosegaarde"
+          },
+          {
+            "id": "blender:3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "item_page": "https://video.blender.org/videos/watch/3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "probe_allowed": false,
+            "score": 15,
+            "title": "HERO – Blender Grease Pencil Showcase"
+          },
+          {
+            "id": "blender:bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "item_page": "https://video.blender.org/videos/watch/bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "probe_allowed": false,
+            "score": 15,
+            "title": "WING IT! - Blender Open Movie"
+          },
+          {
+            "id": "nasa:DOCUMENTARY OUR ALIEN EARTH - UNDERSEA VOLCANOES OF SANTORINI_HD",
+            "item_page": "https://images.nasa.gov/details/DOCUMENTARY%20OUR%20ALIEN%20EARTH%20-%20UNDERSEA%20VOLCANOES%20OF%20SANTORINI_HD",
+            "probe_allowed": false,
+            "score": 0,
+            "title": "OUR ALIEN EARTH: The Undersea Volcanoes of Santorini, Greece"
+          },
+          {
+            "id": "nasa:Planetary Defenders Full Documentary",
+            "item_page": "https://images.nasa.gov/details/Planetary%20Defenders%20Full%20Documentary",
+            "probe_allowed": false,
+            "score": 0,
+            "title": "Planetary Defenders (NASA+ Original)"
+          }
+        ],
+        "updated_metadata_records": 0
+      }
+    },
+    "targeted_november_round1": {
+      "json_sha256": "778a23e7e858ea92fedf6d15d1a6016bb42e80e0d86ad3d926ab7d125392bcf6",
+      "report": {
+        "active_review_queue": 2,
+        "actual_full_decode": 0,
+        "actual_independent_dual_routes": 0,
+        "actual_media_evidence": 0,
+        "actual_media_requests": 0,
+        "actual_phone": 0,
+        "actual_tv": 0,
+        "as_of": "2026-12-26T12:28:32.744414+00:00",
+        "cumulative_queued": 2,
+        "fixture": false,
+        "formal_available": 0,
+        "measurement_outcome": "metadata_response_only",
+        "metadata_requests": 2,
+        "metadata_valid_pages": 2,
+        "mode": "publisher_metadata_review_only",
+        "new_candidates": [
+          {
+            "duration_s": 237,
+            "first_seen": 1798288112,
+            "id": "blender:3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "item_page": "https://video.blender.org/videos/watch/3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "last_seen": 1798288112,
+            "modified": null,
+            "probe_allowed": false,
+            "provider": "blender",
+            "publish_allowed": false,
+            "publisher_id": "3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://video.blender.org/videos/watch/3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "title": "HERO – Blender Grease Pencil Showcase",
+            "withdrawn": false
+          },
+          {
+            "duration_s": 238,
+            "first_seen": 1798288112,
+            "id": "blender:bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "item_page": "https://video.blender.org/videos/watch/bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "last_seen": 1798288112,
+            "modified": null,
+            "probe_allowed": false,
+            "provider": "blender",
+            "publish_allowed": false,
+            "publisher_id": "bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://video.blender.org/videos/watch/bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "title": "WING IT! - Blender Open Movie",
+            "withdrawn": false
+          }
+        ],
+        "new_metadata_candidates": 2,
+        "publish_allowed": false,
+        "request_budget": 2,
+        "results": [
+          {
+            "connect_tls_dns_ms": 3389,
+            "elapsed_ms": 3733,
+            "headers_elapsed_ms": 3733,
+            "http_status": 200,
+            "lane": "open-images-recent",
+            "metadata_bytes": 769,
+            "queued": 0,
+            "returned": 0,
+            "state": "metadata_ok"
+          },
+          {
+            "connect_tls_dns_ms": 871,
+            "elapsed_ms": 1410,
+            "headers_elapsed_ms": 1335,
+            "http_status": 200,
+            "lane": "blender",
+            "metadata_bytes": 23381,
+            "queued": 2,
+            "returned": 5,
+            "state": "metadata_ok"
+          }
+        ],
+        "review_priority": [
+          {
+            "id": "blender:3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "item_page": "https://video.blender.org/videos/watch/3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "probe_allowed": false,
+            "score": 15,
+            "title": "HERO – Blender Grease Pencil Showcase"
+          },
+          {
+            "id": "blender:bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "item_page": "https://video.blender.org/videos/watch/bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "probe_allowed": false,
+            "score": 15,
+            "title": "WING IT! - Blender Open Movie"
+          }
+        ],
+        "updated_metadata_records": 0,
+        "withdrawn_this_run": 0
+      }
+    },
+    "targeted_november_round2": {
+      "json_sha256": "f11dbc391782416b7b65c24943c060eb03dfb3379e1b0a4bfa3a71f811943aae",
+      "report": {
+        "active_review_queue": 4,
+        "actual_full_decode": 0,
+        "actual_independent_dual_routes": 0,
+        "actual_media_evidence": 0,
+        "actual_media_requests": 0,
+        "actual_phone": 0,
+        "actual_tv": 0,
+        "as_of": "2026-12-26T12:28:43.035697+00:00",
+        "cumulative_queued": 4,
+        "fixture": false,
+        "formal_available": 0,
+        "measurement_outcome": "metadata_response_only",
+        "metadata_requests": 2,
+        "metadata_valid_pages": 2,
+        "mode": "publisher_metadata_review_only",
+        "new_candidates": [
+          {
+            "duration_s": null,
+            "first_seen": 1798288123,
+            "id": "nasa:DOCUMENTARY OUR ALIEN EARTH - UNDERSEA VOLCANOES OF SANTORINI_HD",
+            "item_page": "https://images.nasa.gov/details/DOCUMENTARY%20OUR%20ALIEN%20EARTH%20-%20UNDERSEA%20VOLCANOES%20OF%20SANTORINI_HD",
+            "last_seen": 1798288123,
+            "modified": "2024-08-22",
+            "probe_allowed": false,
+            "provider": "nasa",
+            "publish_allowed": false,
+            "publisher_id": "DOCUMENTARY OUR ALIEN EARTH - UNDERSEA VOLCANOES OF SANTORINI_HD",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://images.nasa.gov/details/DOCUMENTARY%20OUR%20ALIEN%20EARTH%20-%20UNDERSEA%20VOLCANOES%20OF%20SANTORINI_HD",
+            "title": "OUR ALIEN EARTH: The Undersea Volcanoes of Santorini, Greece",
+            "withdrawn": false
+          },
+          {
+            "duration_s": null,
+            "first_seen": 1798288123,
+            "id": "nasa:Planetary Defenders Full Documentary",
+            "item_page": "https://images.nasa.gov/details/Planetary%20Defenders%20Full%20Documentary",
+            "last_seen": 1798288123,
+            "modified": "2025-04-16",
+            "probe_allowed": false,
+            "provider": "nasa",
+            "publish_allowed": false,
+            "publisher_id": "Planetary Defenders Full Documentary",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://images.nasa.gov/details/Planetary%20Defenders%20Full%20Documentary",
+            "title": "Planetary Defenders (NASA+ Original)",
+            "withdrawn": false
+          }
+        ],
+        "new_metadata_candidates": 2,
+        "publish_allowed": false,
+        "request_budget": 2,
+        "results": [
+          {
+            "connect_tls_dns_ms": 169,
+            "elapsed_ms": 587,
+            "headers_elapsed_ms": 587,
+            "http_status": 200,
+            "lane": "nasa-earth",
+            "metadata_bytes": 6854,
+            "queued": 2,
+            "returned": 3,
+            "state": "metadata_ok"
+          },
+          {
+            "connect_tls_dns_ms": 684,
+            "elapsed_ms": 1020,
+            "headers_elapsed_ms": 1020,
+            "http_status": 200,
+            "lane": "open-images-history",
+            "metadata_bytes": 834,
+            "queued": 0,
+            "returned": 0,
+            "state": "metadata_ok"
+          }
+        ],
+        "review_priority": [
+          {
+            "id": "blender:3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "item_page": "https://video.blender.org/videos/watch/3eb93cab-79a2-4fd5-a636-d42e5c59ddea",
+            "probe_allowed": false,
+            "score": 15,
+            "title": "HERO – Blender Grease Pencil Showcase"
+          },
+          {
+            "id": "blender:bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "item_page": "https://video.blender.org/videos/watch/bd0084a5-1d26-4816-ab5e-1bad9e2fb990",
+            "probe_allowed": false,
+            "score": 15,
+            "title": "WING IT! - Blender Open Movie"
+          },
+          {
+            "id": "nasa:DOCUMENTARY OUR ALIEN EARTH - UNDERSEA VOLCANOES OF SANTORINI_HD",
+            "item_page": "https://images.nasa.gov/details/DOCUMENTARY%20OUR%20ALIEN%20EARTH%20-%20UNDERSEA%20VOLCANOES%20OF%20SANTORINI_HD",
+            "probe_allowed": false,
+            "score": 0,
+            "title": "OUR ALIEN EARTH: The Undersea Volcanoes of Santorini, Greece"
+          },
+          {
+            "id": "nasa:Planetary Defenders Full Documentary",
+            "item_page": "https://images.nasa.gov/details/Planetary%20Defenders%20Full%20Documentary",
+            "probe_allowed": false,
+            "score": 0,
+            "title": "Planetary Defenders (NASA+ Original)"
+          }
+        ],
+        "updated_metadata_records": 0,
+        "withdrawn_this_run": 0
+      }
+    },
+    "targeted_december_month_timeout": {
+      "json_sha256": "1d13ab208ff04671b2699580b1c7e518d30bc6311f263afb4c0f87d641be0305",
+      "report": {
+        "active_review_queue": 0,
+        "actual_full_decode": 0,
+        "actual_independent_dual_routes": 0,
+        "actual_media_evidence": 0,
+        "actual_media_requests": 0,
+        "actual_phone": 0,
+        "actual_tv": 0,
+        "as_of": "2026-12-26T12:29:11.780389+00:00",
+        "cumulative_queued": 0,
+        "fixture": false,
+        "formal_available": 0,
+        "measurement_outcome": "no_valid_metadata_page",
+        "metadata_requests": 1,
+        "metadata_valid_pages": 0,
+        "mode": "publisher_metadata_review_only",
+        "new_candidates": [],
+        "new_metadata_candidates": 0,
+        "publish_allowed": false,
+        "request_budget": 1,
+        "results": [
+          {
+            "connect_tls_dns_ms": 970,
+            "headers_elapsed_ms": 2938,
+            "http_status": 200,
+            "lane": "open-images-history",
+            "state": "total_metadata_timeout"
+          }
+        ],
+        "review_priority": [],
+        "updated_metadata_records": 0,
+        "withdrawn_this_run": 0
+      }
+    },
+    "final_offline_fixture": {
+      "json_sha256": "777446e5007b382805eb26ec176e318674f5bba29df68726458d50971510f3ec",
+      "report": {
+        "active_review_queue": 3,
+        "actual_full_decode": 0,
+        "actual_independent_dual_routes": 0,
+        "actual_media_evidence": 0,
+        "actual_media_requests": 0,
+        "actual_phone": 0,
+        "actual_tv": 0,
+        "as_of": "2026-12-26T12:30:10.326269+00:00",
+        "cumulative_queued": 3,
+        "fixture": true,
+        "formal_available": 0,
+        "measurement_outcome": "metadata_response_only",
+        "metadata_requests": 4,
+        "metadata_valid_pages": 4,
+        "mode": "publisher_metadata_review_only",
+        "new_candidates": [
+          {
+            "duration_s": 1080,
+            "first_seen": 1798288210,
+            "id": "open-images:999999999900",
+            "item_page": "https://www.openbeelden.nl/media/999999999900",
+            "last_seen": 1798288210,
+            "modified": "2014-01-01",
+            "probe_allowed": false,
+            "provider": "open-images",
+            "publish_allowed": false,
+            "publisher_id": "999999999900",
+            "reviewed": false,
+            "rights_claim": "http://creativecommons.org/publicdomain/mark/1.0/",
+            "rights_evidence_url": "https://www.openbeelden.nl/media/999999999900",
+            "title": "Synthetic history programme",
+            "withdrawn": false
+          },
+          {
+            "duration_s": 360,
+            "first_seen": 1798288210,
+            "id": "blender:00000000-0000-4000-8000-000000000001",
+            "item_page": "https://video.blender.org/videos/watch/00000000-0000-4000-8000-000000000001",
+            "last_seen": 1798288210,
+            "modified": null,
+            "probe_allowed": false,
+            "provider": "blender",
+            "publish_allowed": false,
+            "publisher_id": "00000000-0000-4000-8000-000000000001",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://video.blender.org/videos/watch/00000000-0000-4000-8000-000000000001",
+            "title": "Synthetic animation collection",
+            "withdrawn": false
+          },
+          {
+            "duration_s": null,
+            "first_seen": 1798288210,
+            "id": "nasa:SYNTHETIC TEST ID",
+            "item_page": "https://images.nasa.gov/details/SYNTHETIC%20TEST%20ID",
+            "last_seen": 1798288210,
+            "modified": "",
+            "probe_allowed": false,
+            "provider": "nasa",
+            "publish_allowed": false,
+            "publisher_id": "SYNTHETIC TEST ID",
+            "reviewed": false,
+            "rights_claim": null,
+            "rights_evidence_url": "https://images.nasa.gov/details/SYNTHETIC%20TEST%20ID",
+            "title": "Synthetic astronomy lecture",
+            "withdrawn": false
+          }
+        ],
+        "new_metadata_candidates": 3,
+        "publish_allowed": false,
+        "request_budget": 4,
+        "results": [
+          {
+            "elapsed_ms": 0,
+            "fixture_transport": true,
+            "http_status": 200,
+            "lane": "open-images-recent",
+            "metadata_bytes": 546,
+            "queued": 1,
+            "returned": 1,
+            "state": "metadata_ok"
+          },
+          {
+            "elapsed_ms": 0,
+            "fixture_transport": true,
+            "http_status": 200,
+            "lane": "blender",
+            "metadata_bytes": 304,
+            "queued": 1,
+            "returned": 1,
+            "state": "metadata_ok"
+          },
+          {
+            "elapsed_ms": 0,
+            "fixture_transport": true,
+            "http_status": 200,
+            "lane": "nasa-earth",
+            "metadata_bytes": 167,
+            "queued": 1,
+            "returned": 1,
+            "state": "metadata_ok"
+          },
+          {
+            "elapsed_ms": 0,
+            "fixture_transport": true,
+            "http_status": 200,
+            "lane": "open-images-history",
+            "metadata_bytes": 546,
+            "queued": 1,
+            "returned": 1,
+            "state": "metadata_ok"
+          }
+        ],
+        "review_priority": [
+          {
+            "id": "open-images:999999999900",
+            "item_page": "https://www.openbeelden.nl/media/999999999900",
+            "probe_allowed": false,
+            "score": 50,
+            "title": "Synthetic history programme"
+          },
+          {
+            "id": "blender:00000000-0000-4000-8000-000000000001",
+            "item_page": "https://video.blender.org/videos/watch/00000000-0000-4000-8000-000000000001",
+            "probe_allowed": false,
+            "score": 15,
+            "title": "Synthetic animation collection"
+          },
+          {
+            "id": "nasa:SYNTHETIC TEST ID",
+            "item_page": "https://images.nasa.gov/details/SYNTHETIC%20TEST%20ID",
+            "probe_allowed": false,
+            "score": 0,
+            "title": "Synthetic astronomy lecture"
+          }
+        ],
+        "updated_metadata_records": 1,
+        "withdrawn_this_run": 0
+      }
+    }
+  },
+  "note": "Independent checkpoints overlap. Do not sum them or count offline fixture as real."
+}

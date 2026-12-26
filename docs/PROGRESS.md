@@ -1,3 +1,11 @@
+## 2026-12-26 | 官方片库找源 Evidence Scout v0.1（独立分支、未发布）
+
+- 分支：`feat/authorized-source-discovery-1226`，基线 `783ec18`。新增 `scripts/authorized_source_discovery.py`、`scripts/authorized_source_fixture.py`、`tests/test_authorized_source_discovery.py`；独立候选 Actions `.github/workflows/authorized-source-discovery-evidence.yml` 仅手动触发、只写证据 artifact，详情见 [SOURCE_DISCOVERY_EVIDENCE.md](SOURCE_DISCOVERY_EVIDENCE.md)。
+- Open Images OAI-PMH 近期/定向 EYE 历史日期窗+分页；Blender 官方频道/NASA主题动态轮转；同发布方冷却、元数据量限制、去重与撤回、保留队列，质量排序仅供审核。逐件权限与无受保护音乐门槛未放宽，发现程序没有媒体请求及发布调用。正式0。
+- W256 两次阶段性元数据实测分别累计10/4（独立检查点，有重叠不能相加）；EYE 馆藏和样例 OAI 日期实际确认，整月查询正文超时已改7天窗并保留冷却；最终离线回归 Python 35/35，原有 Node 基线126/126。全部真实媒体/整片/独立双线/手机/TV验收仍为0。未触碰 main、既有工作流、App、生产 JSON 或发包。
+- 待办：Actions 新 workflow 权限与分支定义可执行性核查；在冷却到期后复测 EYE 最终7天窗口，逐件审核候选，不凭元数据认定可用；再对明确合法、无保护音乐的媒体进行真实设备验收，使用另行审批的发布流程。
+
+
 ## 2026-12-21 | 2.7.8 真机验代理 + live 121→131（kaiduan11 → kaiduan12）
 
 - 代理（2.7.8）真机：页面 `fetch('/__proxy?u=…')` 取 http m3u8 → 200 且 m3u8 内地址已改写为 `https://appassets.androidplatform.net/__proxy?u=…`；经代理取分片 5.2MB TS（首字节 0x47，mime video/mp2t）。https 上游直接走（不经代理）。
