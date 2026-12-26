@@ -1,0 +1,56 @@
+name: authorized-source-discovery-evidence
+
+# Manual, review-only. Never calls legacy acquisition/probe/publish.
+on:
+  workflow_dispatch:
+    inputs:
+      online:
+        description: 'Read only official publisher metadata (false runs synthetic fixture)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: authorized-source-discovery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline regression
+        run: python -m unittest discover -s tests -p test_authorized_source_discovery.py -v
+      - name: Restore online metadata cursor
+        if: inputs.online
+        uses: actions/cache@v4
+        with:
+          path: .authorized-scout-cache/metadata-state.json
+          key: authorized-metadata-v4-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            authorized-metadata-v4-${{ runner.os }}-${{ github.ref_name }}-
+      - name: Official metadata only
+        if: inputs.online
+        run: python scripts/authorized_source_discovery.py --online --state-dir .authorized-scout-cache --budget 2
+      - name: Synthetic offline dry-run
+        if: ${{ !inputs.online }}
+        run: python scripts/authorized_source_discovery.py --state-dir .authorized-scout-cache --budget 2
+      - name: Verify production files unchanged
+        run: git diff --exit-code -- app sources.json live.json candidates.json nurture.json catalog.json config.json latest.json .github/workflows/probe-lists.yml .github/workflows/release.yml
+      - name: Archive review evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: authorized-source-review-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .authorized-scout-cache/*.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
