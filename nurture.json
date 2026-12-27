@@ -15,8 +15,8 @@
    "name": "安顺新闻综合",
    "group": "海外",
    "deadSince": "2026-12-17",
-   "tries": 11,
-   "lastTry": "2026-12-26 22:38 UTC",
+   "tries": 12,
+   "lastTry": "2026-12-27 22:48 UTC",
    "why": "子清单 TimeoutError"
   },
   {
@@ -24,10 +24,118 @@
    "name": "面包台",
    "group": "海外",
    "deadSince": "2026-12-20",
-   "tries": 8,
-   "lastTry": "2026-12-26 22:38 UTC",
+   "tries": 9,
+   "lastTry": "2026-12-27 22:48 UTC",
    "why": "清单 HTTP 404"
+  },
+  {
+   "url": "http://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8",
+   "name": "浙江卫视",
+   "group": "卫视",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "非 https"
+  },
+  {
+   "url": "https://cdnbarinas.tvzamora.com/cctv/index.m3u8",
+   "name": "CCTV-4 美洲",
+   "group": "央视",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "清单 HTTP 403"
+  },
+  {
+   "url": "https://cdnbarinas.tvzamora.com/cgtn/index.m3u8",
+   "name": "CGTN 西语",
+   "group": "央视",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "清单 HTTP 403"
+  },
+  {
+   "url": "https://stream.hrbtv.net/yspd/playlist.m3u8",
+   "name": "哈尔滨影视",
+   "group": "海外",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "清单 URLError"
+  },
+  {
+   "url": "https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594",
+   "name": "哈尔滨新闻综合",
+   "group": "海外",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "清单 URLError"
+  },
+  {
+   "url": "http://110.185.237.164:8888/hls/30/index.m3u8",
+   "name": "康巴卫视",
+   "group": "卫视",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "非 https"
+  },
+  {
+   "url": "http://play1-qk.nmtv.cn/live/1735546697341033.m3u8",
+   "name": "赤峰新闻综合",
+   "group": "地方台",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "非 https"
+  },
+  {
+   "url": "http://hwapi.yntv.net/ew265l/848y54.m3u8",
+   "name": "楚雄新闻综合",
+   "group": "地方台",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "非 https"
+  },
+  {
+   "url": "http://lsfb.avap.jilintv.cn/zqvk7vpj/channel/43ea5771aa44421591f9dfd2b71f1b9b/index.m3u8",
+   "name": "通化新闻综合",
+   "group": "地方台",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "非 https"
+  },
+  {
+   "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/0a76740c72b74fabae611845aa21e06a/index.m3u8",
+   "name": "吉林生活频道",
+   "group": "地方台",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "清单 HTTP 567"
+  },
+  {
+   "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/906341e6f19b4c4bacdc89941eb85d12/index.m3u8",
+   "name": "吉林影视",
+   "group": "地方台",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "清单 HTTP 567"
+  },
+  {
+   "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/3ffc4824dce54b92be185555923ce382/index.m3u8",
+   "name": "吉林乡村频道",
+   "group": "地方台",
+   "deadSince": "2026-12-27",
+   "tries": 1,
+   "lastTry": "2026-12-27 22:48 UTC",
+   "why": "清单 HTTP 567"
   }
  ],
- "updated": "2026-12-26 22:38 UTC"
+ "updated": "2026-12-27 22:48 UTC"
 }

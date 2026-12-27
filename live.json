@@ -52,12 +52,6 @@
    "page": "https://www.mgtv.com/live/"
   },
   {
-   "name": "浙江卫视",
-   "group": "卫视",
-   "page": "https://www.cztv.com/live",
-   "url": "http://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8"
-  },
-  {
    "name": "江苏卫视",
    "group": "卫视",
    "page": "https://live.jstv.com/"
@@ -93,11 +87,6 @@
    "url": "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/cctv_4/live.livx/playlist.m3u8"
   },
   {
-   "name": "CCTV-4 美洲",
-   "group": "央视",
-   "url": "https://cdnbarinas.tvzamora.com/cctv/index.m3u8"
-  },
-  {
    "name": "CGTN",
    "group": "央视",
    "url": "https://hlspackager.akamaized.net/live/DB/CGTN_ENGLISH/HLS/CGTN_ENGLISH.m3u8"
@@ -106,11 +95,6 @@
    "name": "CGTN 纪录",
    "group": "央视",
    "url": "https://hlspackager.akamaized.net/live/DB/CGTN_DOCUMENTARY/HLS/CGTN_DOCUMENTARY.m3u8"
-  },
-  {
-   "name": "CGTN 西语",
-   "group": "央视",
-   "url": "https://cdnbarinas.tvzamora.com/cgtn/index.m3u8"
   },
   {
    "name": "安徽卫视",
@@ -306,16 +290,6 @@
    "name": "兰州新闻综合",
    "group": "海外",
    "url": "https://liveplus.lzr.com.cn/xwzh/HD/live.m3u8"
-  },
-  {
-   "name": "哈尔滨影视",
-   "group": "海外",
-   "url": "https://stream.hrbtv.net/yspd/playlist.m3u8"
-  },
-  {
-   "name": "哈尔滨新闻综合",
-   "group": "海外",
-   "url": "https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594"
   },
   {
    "name": "广州综合",
@@ -610,49 +584,14 @@
    "url": "https://p2.vzan.com/slowlive/596867413819827251/live.m3u8?zbid=1725814272&tpid=1516989100&type=0"
   },
   {
-   "name": "康巴卫视",
-   "group": "卫视",
-   "url": "http://110.185.237.164:8888/hls/30/index.m3u8"
-  },
-  {
-   "name": "赤峰新闻综合",
-   "group": "地方台",
-   "url": "http://play1-qk.nmtv.cn/live/1735546697341033.m3u8"
-  },
-  {
-   "name": "楚雄新闻综合",
-   "group": "地方台",
-   "url": "http://hwapi.yntv.net/ew265l/848y54.m3u8"
-  },
-  {
    "name": "四平新闻综合",
    "group": "地方台",
    "url": "http://stream2.jlntv.cn/sptv/sd/live.m3u8"
   },
   {
-   "name": "通化新闻综合",
-   "group": "地方台",
-   "url": "http://lsfb.avap.jilintv.cn/zqvk7vpj/channel/43ea5771aa44421591f9dfd2b71f1b9b/index.m3u8"
-  },
-  {
    "name": "吉林市新闻综合",
    "group": "地方台",
    "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/7e8474e6daea44ccaa5aa2300191439e/index.m3u8"
-  },
-  {
-   "name": "吉林生活频道",
-   "group": "地方台",
-   "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/0a76740c72b74fabae611845aa21e06a/index.m3u8"
-  },
-  {
-   "name": "吉林影视",
-   "group": "地方台",
-   "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/906341e6f19b4c4bacdc89941eb85d12/index.m3u8"
-  },
-  {
-   "name": "吉林乡村频道",
-   "group": "地方台",
-   "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/3ffc4824dce54b92be185555923ce382/index.m3u8"
   },
   {
    "name": "TV BRICS 中文",
@@ -661,21 +600,17 @@
   }
  ],
  "fail": {
-  "浙江卫视": 6,
-  "CCTV-4 美洲": 6,
-  "CGTN 西语": 6,
-  "哈尔滨影视": 6,
-  "哈尔滨新闻综合": 6,
-  "康巴卫视": 6,
-  "赤峰新闻综合": 6,
-  "楚雄新闻综合": 6,
-  "通化新闻综合": 6,
-  "吉林生活频道": 6,
-  "吉林影视": 6,
-  "吉林乡村频道": 6,
-  "安徽卫视": 1,
+  "上虞1新闻综合": 1,
+  "上虞3新商都": 1,
+  "上虞經濟文化": 1,
+  "余姚姚江文化": 1,
+  "嵊州综合": 1,
+  "新昌休闲影视": 1,
+  "萧山新闻综合": 1,
+  "蕭山生活頻道": 1,
+  "餘姚姚江文化": 1,
   "四平新闻综合": 1,
   "吉林市新闻综合": 1
  },
- "checked": "2026-12-26 22:38 UTC"
+ "checked": "2026-12-27 22:48 UTC"
 }
