@@ -60,6 +60,7 @@
   }
 
   function clean(list) {
+    const seen = new Set();
     return (list || [])
       .filter((c) => c && c.name && (usable(c.url) || usablePage(c.page)))
       .map((c) => {
@@ -68,6 +69,11 @@
         if (usablePage(c.page)) out.page = c.page;
         out.type = out.url ? 'hls' : 'page';
         return out;
+      }).filter(c => {
+        const key = JSON.stringify([c.name,c.group,c.url||'',c.page||'']);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
       });
   }
 

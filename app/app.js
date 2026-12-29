@@ -14,6 +14,11 @@
   const MAC = global.LiteFlixMac;
   const RESUME = global.LiteFlixResume;
   const RECOVERY = global.LiteFlixRecovery;
+  const RESUME_STORE = RESUME.createPersistence(global.localStorage);
+  const VOD_QUALITY = global.LiteFlixVodQuality?.create();
+  global.addEventListener('pagehide', () => state.resume?.flush());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) state.resume?.flush(); });
+  const rankedVod = (m,ctx,items) => VOD_QUALITY ? VOD_QUALITY.order(m,ctx,items) : items;
 
   // 有些 H.264 流的 SPS 带非零 constraint flags（例如 CCTV-7 直播的 avc1.640228），
   // 安卓 WebView 的 MediaSource 会以 NotSupportedError 拒绝这种 codec 串；
@@ -600,6 +605,7 @@
   }
 
   function openPlayer(key, lineId, opts) {
+    state.resume?.flush();
     const m = mediaByKey(key);
     if (!m) return;
     if (m.date && m.date > L.today()) {
@@ -719,6 +725,7 @@
   }
 
   function destroyDirect() {
+    state.resume?.flush();
     if (state.mountCleanup) state.mountCleanup();
     state.mountCleanup = null;
     state.resume = null;
@@ -807,12 +814,13 @@
     }, 3000);
     try {
       let res = null;
-      if (state.directSite) res = await MAC.resolveOn(state.directSite, m, ctx).catch(() => null);
+      const preferred = VOD_QUALITY ? VOD_QUALITY.preferred(m,ctx) : state.directSite;
+      if (preferred) res = await MAC.resolveOn(preferred, m, ctx).catch(() => null);
       if (!ownsDirect(request, m, ctx)) return;
       if (!res) {
         const all = await MAC.resolve(m, ctx);
         if (!ownsDirect(request, m, ctx)) return;
-        if (all) { state.directAll = all.all.slice(); res = all.primary; }
+        if (all) { state.directAll = rankedVod(m,ctx,all.all); res = state.directAll[0] || all.primary; }
       }
       state.directPending = false;
       clearTimeout(state.directTimer);
@@ -1529,6 +1537,7 @@
     catch (_) { /* debugging cannot affect playback */ }
   }
   function stopVodRecovery() {
+    state.resume?.flush();
     const old=state.vodRecovery;
     state.vodRecovery=null;
     old?.close();
@@ -1538,7 +1547,7 @@
     const inView=()=>state.vodRecovery===flow && state.m===m && state.season===ctx.season &&
       state.episode===ctx.episode && $('#player')?.classList.contains('open');
     let previous;
-    const flow=RECOVERY.create({mode:'vod',autoFallback:false,events:window,onMetric:x=>playbackMetric('vod',x),
+    const flow=RECOVERY.create({mode:'vod',autoFallback:false,onlineDelay:120,events:window,onMetric:x=>playbackMetric('vod',x),
       onBlocked:({reason})=>{
         if(!inView())return;
         renderSrcChips();
@@ -1551,12 +1560,30 @@
         if(!inView())return;
         previous=line;
         const request=claimDirect();
-        const current=()=>inView()&&flow.current(token)&&ownsDirect(request,m,ctx);
+        const current=(owner=request)=>inView()&&flow.current(token)&&ownsDirect(owner,m,ctx);
         if(line.kind==='web'){loadLine(m,line.source,false,flow,token);return;}
         if(alreadyFailed&&reason==='initial'){flow.fail(token,'no-source');return;}
         flow.arm(token);
-        if(!line.res){setPlayerWaiting('正在重试');setStatus('','正在重新解析可用线路…','重试','reload');}
+        function finish(res,owner=request){
+          if(!current(owner))return;
+          flow.resumeLookup=null;
+          if(!res){flow.fail(token,'no-source');return;}
+          if(!state.directAll.some(x=>x.site.id===res.site.id))state.directAll.push(res);
+          mountDirect(m,res,ctx,checkpoint||(initial?point:null),flow,token);
+        }
         const initial=reason==='initial'||reason==='manual';
+        if(reason==='online'&&line.site){
+          // A second manual choice can temporarily own the player. Reuse this lookup if it misses.
+          const lookup=MAC.resolveOn(line.site,m,ctx).catch(()=>null);
+          flow.resumeLookup=owner=>{
+            setPlayerWaiting('正在重试');
+            setStatus('','正在重试原线路…','重试','reload');
+            lookup.then(match=>finish(match||line.res,owner)).catch(()=>flow.fail(token));
+          };
+          flow.resumeLookup(request);
+          return;
+        }
+        if(!line.res){setPlayerWaiting('正在重试');setStatus('','正在重新解析可用线路…','重试','reload');}
         let res=initial?line.res:undefined;
         if(!res&&line.site){
           if(reason.endsWith('fallback'))res=state.directAll.find(x=>x.site.id===line.site);
@@ -1565,14 +1592,12 @@
         }
         if(!res&&!line.site){
           const all=await MAC.resolve(m,{...ctx,fresh:true}).catch(()=>null);
-          if(current()&&all){state.directAll=all.all.slice();res=all.primary;}
+          if(current()&&all){state.directAll=rankedVod(m,ctx,all.all);res=state.directAll[0]||all.primary;}
         }
-        if(!current())return;
-        if(!res){flow.fail(token,'no-source');return;}
-        if(!state.directAll.some(x=>x.site.id===res.site.id))state.directAll.push(res);
-        mountDirect(m,res,ctx,checkpoint||(initial?point:null),flow,token);
+        finish(res);
       },
       onAbandon:(_token,reason)=>{
+        flow.resumeLookup=null;
         if(reason==='startup-timeout'&&previous?.kind==='web'){
           H.set(previous.source,'fail');
           const dot=$('#plines .line[data-id="'+previous.source.id+'"] .h');if(dot)dot.className='h fail';
@@ -1595,8 +1620,8 @@
   }
   function beginDirectRecovery(m,res,ctx,point,manual){
     const first={key:'direct:'+res.site.id,kind:'direct',site:res.site.id,res};
-    const known=state.directAll.filter(x=>x.site.id!==res.site.id).sort((a,b)=>
-      qualityRank(b.label)-qualityRank(a.label)||(b.score||0)-(a.score||0));
+    const known=rankedVod(m,ctx,state.directAll.filter(x=>!x.trial&&x.site.id!==res.site.id).sort((a,b)=>
+      qualityRank(b.label)-qualityRank(a.label)||(b.score||0)-(a.score||0)));
     const cached=known.map(x=>({key:'direct:'+x.site.id,kind:'direct',site:x.site.id,res:x}));
     const unknown=MAC.SITES.filter(x=>x.id!==res.site.id&&!known.some(v=>v.site.id===x.id)&&!state.directTried[x.id])
       .map(x=>({key:'direct:'+x.id,kind:'direct',site:x.id}));
@@ -1628,6 +1653,7 @@
     v.playsInline = true;
     v.controls = false;
     const identity = RESUME.variant(m, ctx, res);
+    point = point || RESUME_STORE.get(identity);
     v.autoplay = false;
     v.preload = 'auto';
     v.poster = PLAYER_POSTER;
@@ -1645,9 +1671,14 @@
     let active = true;
     const current = () => active && recovery.current(token) && state.direct === res && $('#pVideo') === v &&
       state.m === m && state.season === ctx.season && state.episode === ctx.episode;
+    const qualityStartedAt = Date.now();
+    let qualityConfirmed = false;
+    let qualityStartupComparable = true;
+    const resumeGeneration = RESUME_STORE.generation();
     const session = RESUME.bind(v, identity, point, {
       current: () => current() && !state.directFailed,
-      onClear: () => { state.resumeCarry = null; recovery.clearProgress(token); },
+      onClear: reason => { if (reason === 'ended' && resumeGeneration === RESUME_STORE.generation()) RESUME_STORE.remove(identity); state.resumeCarry = null; recovery.clearProgress(token); },
+      onCheckpoint: checkpoint => { if (resumeGeneration === RESUME_STORE.generation()) RESUME_STORE.put(checkpoint); },
       onSettled: (reason) => {
         if (reason === 'duration' || reason === 'live' || reason === 'timeout') {
           toast('这条线路不能安全续播，从当前线路开头播放');
@@ -1656,6 +1687,10 @@
         nudge();
       },
       onConfirmed: () => {
+        if (!qualityConfirmed) {
+          qualityConfirmed = true;
+          VOD_QUALITY?.confirmed(m,ctx,res.site.id,qualityStartupComparable ? Date.now()-qualityStartedAt : null);
+        }
         recovery.progressed(token,session.checkpoint());
         removeOverlay();
         setPlayerWaiting('');
@@ -1685,6 +1720,8 @@
     const showOverlay = () => {
       if ((overlay && overlay.isConnected) || !current() || !v.paused || v.error ||
           state.directFailed || $('#pStatus')?.classList.contains('fail')) return;
+      // Waiting for a user gesture is not evidence of a slow source.
+      qualityStartupComparable = false;
       setPlayerWaiting('');
       overlay = document.createElement('button');
       overlay.className = 'dp-kick';
@@ -1700,7 +1737,7 @@
       const elapsed=Date.now()-bornAt;
       const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime);
       const goal=RECOVERY.vodBufferGoal(elapsed,v.duration,v.currentTime);
-      if(v.readyState<2||(!manualPlay&&ahead<goal)){
+      if(v.readyState<2||(!manualPlay&&!RECOVERY.vodBufferReady(ahead,goal,v.duration,v.currentTime))){
         if(elapsed>=3000){
           const status='正在缓冲 '+ahead.toFixed(1)+' / '+goal.toFixed(1)+' 秒';
           if(!manualPlay)setPlayerWaiting(status);
@@ -1745,10 +1782,15 @@
     v.addEventListener('play',()=>{ started=true; delete v.dataset.vodBufferHold; delete v.dataset.vodHoldLabel; });
     v.addEventListener('timeupdate',()=>{if(current()&&!state.directFailed&&state.verifiedSite===res.site.id&&!v.seeking&&!v.paused)recovery.progressed(token,session.checkpoint());});
     v.addEventListener('playing',()=>recovery.arm(token));
-    v.addEventListener('pause',()=>{if(current()&&v.readyState>=2)recovery.disarm(token);});
+    v.addEventListener('pause',()=>{
+      if(current()&&!state.directFailed&&v.readyState>=2){
+        if(!qualityConfirmed)qualityStartupComparable=false;
+        recovery.disarm(token);
+      }
+    });
     const playTimer = setInterval(()=>{
       if(!current()||v.ended||state.directFailed)return;
-      if(!started)nudge();
+      if(!started){session.checkGap();nudge();}
       else if(v.dataset.vodBufferHold==='1'&&v.paused)refreshHeldBuffer();
       else if(stallStart&&!v.paused&&!v.seeking&&Date.now()-stallStart>=3000){
         const ahead=RECOVERY.bufferAhead(v.buffered,v.currentTime).toFixed(1);
@@ -1758,7 +1800,13 @@
     let recovered = false;
     const failed = () => {
       if (!current() || state.directFailed) return;
+      // Save the last safe position for manual switches before the session stops accepting events.
+      session.flush();
+      state.resumeCarry = session.checkpoint();
       state.directFailed = true;
+      VOD_QUALITY?.failed(m,ctx,res.site.id);
+      // Stop cached frames at failure. Session callbacks now ignore the resulting pause.
+      v.pause();
       disposeControls?.terminal?.();
       state.verifiedSite = null;
       state.failedSites.add(res.site.id);
@@ -1799,6 +1847,7 @@
     v.addEventListener('playing',endStall);
     state.mountCleanup = () => {
       active = false;
+      clearTimeout(proxyUnknownErrorTimer);
       disposeControls?.();
       v.removeEventListener('liteflix-vod-play-now',requestPlayNow);
       if(frameRequest!==undefined)v.cancelVideoFrameCallback?.(frameRequest);
@@ -1808,8 +1857,11 @@
       session.dispose();
     };
 
+    let proxyUnknownErrorTimer = null;
     if (window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({
+        // Do not round a resume point near a segment end into the next fragment.
+        ...(session.initial === 'pending' ? {maxFragLookUpTolerance: 0} : {}),
         maxBufferLength: 24,
         backBufferLength: 40
       });
@@ -1817,6 +1869,7 @@
       hls.on(window.Hls.Events.BUFFER_APPENDED,refreshHeldBuffer);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
         if (!current()) return;
+        if (proxyRetried) { proxyManifestParsed = true; clearTimeout(proxyUnknownErrorTimer); proxyUnknownErrorTimer = null; proxyUnknownGraceUntil = Date.now() + 2000; }
         buildQuality(m, res, ctx);
         nudge();
       });
@@ -1853,12 +1906,26 @@
       });
       hls.on(window.Hls.Events.ERROR, (evt, data) => {
         if (!current() || !data || !data.fatal) return;
+        if (proxyRetried && hlsErrorUrl(data) === res.url) return; // old direct request after retry
+        if (proxyRetried && !hlsErrorUrl(data) && isZeroStatusManifestError(data)) {
+          if (proxyManifestParsed && Date.now() <= proxyUnknownGraceUntil) return;
+          if (!proxyManifestParsed && !proxyUnknownErrorTimer) {
+            proxyUnknownErrorTimer = setTimeout(() => { proxyUnknownErrorTimer = null; if (current() && !proxyManifestParsed) failed(); }, 25000);
+          }
+          if (!proxyManifestParsed) return;
+        }
+        if (!proxyRetried && shouldRetryHttpsManifest(res.url, data)) {
+          proxyRetried = true;
+          hls.loadSource(proxyUrl(res.url));
+          return;
+        }
         if (!recovered && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
           recovered = true;
           try { hls.recoverMediaError(); return; } catch (_) { /* report failure on this line */ }
         }
         failed();
       });
+      let proxyRetried = false, proxyManifestParsed = false, proxyUnknownGraceUntil = 0;
       hls.loadSource(throughProxy(res.url));
       hls.attachMedia(v);
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
@@ -1876,6 +1943,7 @@
   // 标签上的画质，用来在自动换源时优先挑 “更好的那家”
   function qualityRank(label) {
     const s = String(label || '').toLowerCase();
+    if (/tc|\bts\b|枪版|抢先|预览|样片|预告|花絮|试看|trailer|preview|teaser/.test(s)) return -1;
     if (/4k|2160|蓝光|原盘|原画/.test(s)) return 3;
     if (/1080|超清|\bhd\b|高清中字/.test(s)) return 2;
     if (/720|高清|正片|hd/.test(s)) return 1;
@@ -1898,7 +1966,7 @@
     state.direct = null;
     state.resumeCarry = point;
     renderSrcChips();
-    const rest = MAC.SITES.filter((site) => !state.directTried[site.id]);
+    const rest = rankedVod(m,ctx,MAC.SITES.filter((site) => !state.directTried[site.id]));
     for (const site of rest) {
       if (!ownsDirect(request, m, ctx)) return;
       state.directTried[site.id] = true;
@@ -1937,15 +2005,19 @@
     if (!ownsDirect(request, m, ctx)) return;
     state.selecting = 0;
     if (!res) {
-      held?.release();
       state.directTried[siteId] = true;
       renderSrcChips();
+      held?.release();
+      // A deferred reconnect can already own the player while its lookup is pending.
+      if (!ownsDirect(request, m, ctx)) return;
+      if (held?.resumeLookup) return held.resumeLookup(request);
       if (state.direct) setStatus(state.directFailed?'fail':'', '所选线路无匹配，未切换原线路', '重试原线路', 'reload');
       else setStatus('fail', '这家没有这部片，可以换一家或重试', '重试', 'reload');
       return;
     }
     if (!state.directAll.some((r) => r.site.id === res.site.id)) state.directAll.push(res);
     delete state.directTried[siteId];
+    VOD_QUALITY?.select(m,ctx,siteId);
     beginDirectRecovery(m,res,ctx,lastDirectPoint(m,ctx)||fallbackPoint,true);
   }
 
@@ -2144,6 +2216,7 @@
   }
 
   function closePlayer() {
+    state.resume?.flush();
     stopVodRecovery();
     // 播放器把窗口亮度接管过，退出时还给系统，不然后面整个 App 都偏暗
     const nb = window.LiteFlixNative;
@@ -2670,6 +2743,7 @@
       }
       case 'wipe': {
         if (!confirm('清除收藏、历史、缓存和求片记录？')) break;
+        if ($('#player').classList.contains('open')) closePlayer();
         S.clearAll();
         toast('已清除');
         render();
@@ -3140,6 +3214,22 @@
     return 'https://appassets.androidplatform.net/__proxy?u=' + encodeURIComponent(s);
   }
 
+  function proxyUrl(url) {
+    return 'https://appassets.androidplatform.net/__proxy?u=' + encodeURIComponent(url);
+  }
+  function hlsErrorUrl(data) { return data?.context?.url || data?.response?.url || ''; }
+  function isZeroStatusManifestError(data) {
+    return data?.type === window.Hls?.ErrorTypes?.NETWORK_ERROR && data?.details === 'manifestLoadError' && data?.response?.code === 0;
+  }
+  function shouldRetryHttpsManifest(url, data) {
+    if (!isZeroStatusManifestError(data)) return false;
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' && !['appassets.androidplatform.net','localhost','127.0.0.1','[::1]'].includes(u.hostname.toLowerCase()) &&
+        (!hlsErrorUrl(data) || hlsErrorUrl(data) === url);
+    } catch (_) { return false; }
+  }
+
   function playLive(url,flow,token){
     const old=$('#lvVideo');if(!old)return;
     const v=old.cloneNode(false);old.replaceWith(v);syncLivePlayButton();
@@ -3179,13 +3269,30 @@
     if(!(window.Hls&&window.Hls.isSupported())){v.src=throughProxy(url);play();return;}
     const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
     state.liveHls=hls;
-    hls.on(window.Hls.Events.ERROR,(_,data)=>{if(current()&&data?.fatal)flow.fail(token,'fatal');});
-    hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{advance(1);play();});
+    let proxyRetried=false,proxyManifestParsed=false,proxyUnknownGraceUntil=0,proxyUnknownErrorTimer=null;
+    state.liveProxyRetryCleanup=()=>{clearTimeout(proxyUnknownErrorTimer);proxyUnknownErrorTimer=null;};
+    hls.on(window.Hls.Events.ERROR,(_,data)=>{
+      if(!current()||!data?.fatal)return;
+      if(proxyRetried&&hlsErrorUrl(data)===url)return;
+      if(proxyRetried&&!hlsErrorUrl(data)&&isZeroStatusManifestError(data)){
+        if(proxyManifestParsed&&Date.now()<=proxyUnknownGraceUntil)return;
+        if(!proxyManifestParsed&&!proxyUnknownErrorTimer){
+          proxyUnknownErrorTimer=setTimeout(()=>{proxyUnknownErrorTimer=null;if(current()&&!proxyManifestParsed)flow.fail(token,'fatal');},25000);
+        }
+        if(!proxyManifestParsed)return;
+      }
+      if(!proxyRetried&&shouldRetryHttpsManifest(url,data)){
+        proxyRetried=true;hls.loadSource(proxyUrl(url));return;
+      }
+      flow.fail(token,'fatal');
+    });
+    hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{if(!current())return;if(proxyRetried){proxyManifestParsed=true;clearTimeout(proxyUnknownErrorTimer);proxyUnknownErrorTimer=null;proxyUnknownGraceUntil=Date.now()+2000;}advance(1);play();});
     hls.on(window.Hls.Events.FRAG_BUFFERED,()=>advance(2));
     hls.loadSource(throughProxy(url));hls.attachMedia(v);
   }
 
   function destroyLive(){
+    state.liveProxyRetryCleanup?.();state.liveProxyRetryCleanup=null;
     state.liveGesture=null;
     state.liveUserPaused=false;
     state.liveCancelGesture?.();
