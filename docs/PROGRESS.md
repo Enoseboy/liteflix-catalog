@@ -289,6 +289,12 @@
 - 一次集成 #3/#4/#8：暗色加载/44px 按钮、真实起播状态、用户手选优先、旧回调失效和同集检查点。无网络类型限制/新增权限，无生产数据、版本或工作流变更。
 - 验证：Node 49/49＋内层 15/15、真实 Chromium 合成流手切/404/断缓冲皆能续播；独立 2.7.2-a1qa 已验签、真机并装/同包覆盖，合成 HLS 手切和 404 续播及主要界面通过。生产发版与正式包真机仍未做。详见 [A1 验收与风险](debug/2026-12-16-player-experience-v272.md)。
 
+### [2026-12-15 01:30 UTC+8] Dot · 2.7.1 基线：片源验证分层（离线草稿）
+- 改动：`tools/source_verification_shadow.py`、`tests/test_source_verification_shadow.py`、`docs/DEBUG_SOURCE_VERIFICATION_2026-12-15.md`、本日志。
+- 分开报告目录可查、HLS 清单/两分片前缀和安卓实播证据，避免 HTTP 200、m3u8 正常或合成数据冒充播放通过。命令默认不发任何请求，只读授权的本地证据。
+- 验证：11 项离线 Python 验收用例、Node 外层 28/28（含包装）、内层 15/15 均通过；签名、APK、App、原测活和在线 JSON 未改。
+- 接力：[验收门槛、当前样本解读和输入协议](DEBUG_SOURCE_VERIFICATION_2026-12-15.md)。真机、长期稳定和故障域独立性待取证后再定是否引入，未上线。
+
 ### [2026-12-14 13:55] OpenBot
 - 版本：2.7.1（本条提交触发自动发版验证）
 - 改了：`.github/workflows/release.yml`（网页提交）、`app/android/build.ps1`（只加注释）、`docs/AGENTS.md` 第 4 节
