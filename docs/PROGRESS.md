@@ -1,5 +1,10 @@
 # 项目开发与交接进度日志
 
+## 2026-12-29 · PR #5 本地 v1.2
+
+- tools/source_registry.py 在 Windows 先检查盘符设备和驱动器类型，再逐级检查属性，拒绝重解析点。请把登记文件放在普通本地目录，避免映射盘、SUBST 和本地链接。
+- tests/test_source_registry.py 模拟网络重定向、盘符及链接。运行 `python -B -m unittest discover -s tests` 和 `node --test tests/*.test.cjs`。未连接真实共享，检查假定路径在读取期间保持不变。
+
 ## 2026-12-29 · PR #5 v1.1
 
 - tests/test_source_registry.py 新增 CLI 子进程验证。5000 位整数触发退出码 2，标准输出为空，错误信息不含路径、原值或堆栈。下列命令验证 Python 18 项、Node.js 28 项均通过。无后缀媒体仍须单独核验。

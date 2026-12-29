@@ -5,7 +5,7 @@ from datetime import date
 import importlib.util
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import socket
 import subprocess
 import sys
@@ -38,6 +38,52 @@ def review(*entries, use="household", territory="CN"):
 
 
 class SourceRegistryTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows DOS device namespace")
+    def test_redirected_drive_is_rejected_before_drive_probe(self):
+        import ctypes
+
+        api = ctypes.windll.kernel32
+        for target in (r"\Device\Mup\server\share", r"\??\C:\alias", ""):
+            def query(drive, buffer, size):
+                self.assertEqual(drive, "Z:")
+                buffer.value = target
+                return len(target)
+
+            with (self.subTest(target=target),
+                  patch.object(api, "QueryDosDeviceW", side_effect=query),
+                  patch.object(api, "GetDriveTypeW", side_effect=AssertionError),
+                  patch.object(api, "GetFileAttributesW", side_effect=AssertionError)):
+                with self.assertRaises(REGISTRY.InvalidRegistry):
+                    REGISTRY.local_registry(r"Z:\registry.json")
+
+    def test_windows_rejects_unsafe_paths_before_following_them(self):
+        file = PureWindowsPath(r"Z:\inputs\private\registry.json")
+        inputs = file.parent.parent
+        for label, drive_type, expected in (
+            ("mapped", 4, []),
+            ("unknown", 0, []),
+            ("missing root", 1, []),
+            ("directory junction", 3, [inputs]),
+            ("file symlink", 3, [inputs, file.parent, file]),
+        ):
+            def attributes(path):
+                normal = 0x80 if path == file else 0x10
+                return normal | (0x400 if expected and path == expected[-1] else 0)
+
+            with self.subTest(label=label), contextlib.ExitStack() as stack:
+                stack.enter_context(patch.object(REGISTRY, "WINDOWS", True, create=True))
+                drive = stack.enter_context(patch.object(
+                    REGISTRY, "windows_drive_type", return_value=drive_type, create=True))
+                attrs = stack.enter_context(patch.object(
+                    REGISTRY, "windows_attributes", side_effect=attributes, create=True))
+                for method in ("resolve", "stat", "open", "readlink", "is_file"):
+                    stack.enter_context(patch.object(Path, method, side_effect=AssertionError(method)))
+                stack.enter_context(patch("builtins.open", side_effect=AssertionError("open")))
+                with self.assertRaises(REGISTRY.InvalidRegistry):
+                    REGISTRY.local_registry(str(file))
+                drive.assert_called_once_with(file.anchor)
+                self.assertEqual([c.args[0] for c in attrs.call_args_list], expected)
+
     def test_mixed_unc_prefixes_rejected_before_resolution(self):
         for name in (r"\/host/share/config.json", r"/\host\share\config.json"):
             with self.subTest(name=name), patch.object(Path, "resolve", side_effect=OSError) as resolve:

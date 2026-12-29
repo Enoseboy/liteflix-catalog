@@ -5,12 +5,16 @@ import argparse
 import datetime as dt
 import ipaddress
 import json
-from pathlib import Path
+import ntpath
+import os
+from pathlib import Path, PureWindowsPath
 import re
+import stat
 import sys
 from urllib.parse import urlsplit
 
 LIMIT = 65536
+WINDOWS = os.name == "nt"
 MAX_ENTRIES = 128
 REGISTRY_KEYS = {"schema_version", "sources"}
 ENTRY_KEYS = {"id", "enabled", "kind", "catalog_url", "execution_zone", "rights"}
@@ -60,12 +64,59 @@ def date_value(text):
         raise InvalidRegistry("invalid calendar date") from None
 
 
+def windows_drive_type(root):
+    import ctypes
+
+    # Query the DOS device namespace first, without opening a disconnected
+    # mapping. Fail closed for redirectors and indirect aliases such as SUBST.
+    api = ctypes.windll.kernel32
+    target = ctypes.create_unicode_buffer(32768)
+    if not api.QueryDosDeviceW(root[:2], target, len(target)):
+        return 0
+    if not re.fullmatch(r"\\Device\\(?:HarddiskVolume|CdRom|Floppy)\d+", target.value, re.I):
+        return 0
+    return api.GetDriveTypeW(root)
+
+
+def windows_attributes(path):
+    import ctypes
+
+    # GetFileAttributesW returns attributes of the final link itself.
+    attrs = ctypes.windll.kernel32.GetFileAttributesW(str(path))
+    if attrs == -1:
+        raise OSError("file attributes unavailable")
+    return attrs
+
+
+def windows_local_path(name):
+    # Resolve relative names lexically. Drive-relative names (Z:file) would
+    # require consulting a separate working directory for that drive.
+    path = PureWindowsPath(name)
+    if path.drive and not path.root:
+        raise InvalidRegistry("use an absolute or local relative registry path")
+    if not path.is_absolute():
+        path = PureWindowsPath(os.getcwd()) / path
+    path = PureWindowsPath(ntpath.normpath(str(path)))
+    if (not re.fullmatch(r"[a-zA-Z]:", path.drive) or not path.root
+            or windows_drive_type(path.anchor) not in (2, 3, 5, 6)):
+        raise InvalidRegistry("use a known local drive")
+    # Check each parent before asking Windows for the next component.
+    current = PureWindowsPath(path.anchor)
+    for part in path.parts[1:]:
+        if part.endswith((" ", ".")) or ":" in part:
+            raise InvalidRegistry("use a regular local path")
+        current /= part
+        if windows_attributes(current) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise InvalidRegistry("use a local registry without links or reparse points")
+    return Path(path)
+
+
 def local_registry(name):
     # Always opt-in to a named, regular local file; never fetch a URL or UNC share.
     if name.replace("\\", "/").startswith("//") or "://" in name:
         raise InvalidRegistry("use a local registry file, not a URL or network share")
     try:
-        path = Path(name).resolve(strict=True)
+        path = windows_local_path(name) if WINDOWS else Path(name).resolve(strict=True)
         if str(path).startswith(("//", "\\\\")) or not path.is_file():
             raise InvalidRegistry("use a local regular registry file")
         with path.open("rb") as fh:
