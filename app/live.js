@@ -1,7 +1,8 @@
 /*
- * 直播频道：数据从仓库的 live.json 拉，6 小时缓存一份；拉不到就用壳子里自带的几条。
- * 只收 https 的频道：壳子设了 usesCleartextTraffic="false"，http 的流在 WebView 里直接被拦。
- * 名单里每条都实测过「能取到 #EXTM3U + 带 Access-Control-Allow-Origin」，否则 hls.js 播不了。
+ * 直播频道：数据从仓库的 live.json 拉，30 分钟缓存一份；拉不到就用壳子里自带的几条。
+ * url 允许 http/https：http 明文源由壳子里的本地代理（/__proxy）转发，页面仍是 https 同源；
+ * （2.7.7 以前只收 https，旧版客户端会自动忽略 http 源）
+ * 名单里每条都实测过「能取到 #EXTM3U + 带视频轨」，否则 hls.js 播不了。
  */
 (function (global) {
   'use strict';
@@ -16,7 +17,7 @@
 
   // 兜底：首次启动没网也能点开几个台
   const BUILTIN = [
-    { name: 'CCTV-1 综合', group: '央视', url: 'https://liveplay-srs.voc.com.cn/hls/tv/134_180adf.m3u8' },
+    { name: 'CCTV-1 综合', group: '央视', page: 'https://tv.cctv.com/live/cctv1/' },
     { name: 'CCTV-4 欧洲', group: '央视', url: 'https://r.eu.cdn-redge.media/livehls/oeu/mt/live/cctv_4/live.livx/playlist.m3u8' },
     { name: 'CGTN', group: '央视', url: 'https://hlspackager.akamaized.net/live/DB/CGTN_ENGLISH/HLS/CGTN_ENGLISH.m3u8' },
     { name: 'CGTN 纪录', group: '央视', url: 'https://hlspackager.akamaized.net/live/DB/CGTN_DOCUMENTARY/HLS/CGTN_DOCUMENTARY.m3u8' },
@@ -28,31 +29,43 @@
     { name: '哈尔滨影视', group: '地方台', url: 'https://stream.hrbtv.net/yspd/playlist.m3u8' }
   ];
 
+  // Keep a successful refresh usable even if localStorage is full or read-only.
+  let volatileCache = null;
+
   function readCache() {
+    if (volatileCache) return volatileCache;
     try {
       const raw = JSON.parse(localStorage.getItem(K_CACHE) || 'null');
-      if (!raw || !Array.isArray(raw.channels) || !raw.channels.length) return null;
-      return raw;
+      if (!raw || !Array.isArray(raw.channels)) return null;
+      const channels = clean(raw.channels);
+      return channels.length ? { at: raw.at, version: raw.version, channels } : null;
     } catch (e) {
       return null;
     }
   }
 
   function saveCache(obj) {
-    try { localStorage.setItem(K_CACHE, JSON.stringify(obj)); } catch (e) { /* 满了就算了 */ }
+    try {
+      localStorage.setItem(K_CACHE, JSON.stringify(obj));
+      volatileCache = null;
+    } catch (e) { volatileCache = obj; }
   }
 
   function usable(url) {
+    return /^https?:\/\//i.test(String(url || ''));
+  }
+
+  function usablePage(url) {
     return /^https:\/\//i.test(String(url || ''));
   }
 
   function clean(list) {
     return (list || [])
-      .filter((c) => c && c.name && (usable(c.url) || usable(c.page)))
+      .filter((c) => c && c.name && (usable(c.url) || usablePage(c.page)))
       .map((c) => {
         const out = { name: String(c.name).slice(0, 24), group: c.group || '其他' };
         if (usable(c.url)) out.url = c.url;
-        if (usable(c.page)) out.page = c.page;
+        if (usablePage(c.page)) out.page = c.page;
         out.type = out.url ? 'hls' : 'page';
         return out;
       });
@@ -60,8 +73,7 @@
 
   function list() {
     const c = readCache();
-    if (c) return clean(c.channels);
-    return BUILTIN.slice();
+    return c ? c.channels.map(ch => ({ ...ch })) : clean(BUILTIN);
   }
 
   function groups() {
@@ -70,9 +82,16 @@
     return out;
   }
 
-  async function refresh(force) {
+  let inFlight = null;
+  function refresh(force) {
+    if (inFlight) return inFlight;
     const c = readCache();
-    if (!force && c && Date.now() - Number(c.at || 0) < TTL) return { ok: true, cached: true, n: clean(c.channels).length };
+    if (!force && c && Date.now() - Number(c.at || 0) < TTL) return Promise.resolve({ ok: true, cached: true, n: c.channels.length });
+    inFlight = fetchCatalog().finally(() => { inFlight = null; });
+    return inFlight;
+  }
+
+  async function fetchCatalog() {
     for (const url of REMOTE) {
       try {
         // 带小时级 cache-buster：raw / 加速节点会把「文件还不存在时」的 404 缓存很久，
@@ -81,14 +100,15 @@
         const full = url + (url.indexOf('?') >= 0 ? '&' : '?') + bust;
         const ctl = new AbortController();
         const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* */ } }, 8000);
-        let res;
+        let body;
         try {
-          res = await fetch(full, { signal: ctl.signal });
+          const res = await fetch(full, { signal: ctl.signal });
+          if (!res.ok) continue;
+          // A mirror can send headers and then stall, so keep the abort armed until the body is parsed.
+          body = await res.json();
         } finally {
           clearTimeout(timer);
         }
-        if (!res.ok) continue;
-        const body = await res.json();
         const chs = clean(body && body.channels);
         if (chs.length) {
           saveCache({ at: Date.now(), version: body.version || '', channels: chs });

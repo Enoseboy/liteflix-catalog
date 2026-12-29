@@ -280,7 +280,7 @@ a{color:inherit;text-decoration:none}
 .p-head .ttl{flex:1;min-width:0;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis}
 .p-head .sub{font-size:10.5px;color:var(--dim);font-weight:500;margin-top:2px}
-.p-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000}
+.p-frame{position:relative;width:100%;aspect-ratio:16/9;background:#0b0b10}
 .p-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
 .dp-wrap{display:flex;align-items:center;justify-content:center}
 .dp-video.ratio-cover{object-fit:cover}
@@ -313,9 +313,29 @@ a{color:inherit;text-decoration:none}
 .dp-q button{flex:0 0 auto;font-size:11px;font-weight:700;padding:5px 11px;border-radius:999px;
   background:#1c1c23;border:1px solid #ffffff14;color:#c9c9d2}
 .dp-q button.on{background:var(--red);border-color:var(--red);color:#fff}
-.dp-kick{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  gap:12px;background:#0000;border:0;color:#fff;font-size:13px;font-weight:700;text-shadow:0 2px 10px #000}
-.dp-kick svg{width:64px;height:64px;fill:#fff;filter:drop-shadow(0 4px 18px #000a)}
+.p-wait,.dp-kick{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4;
+  display:inline-flex;align-items:center;gap:8px;max-width:calc(100% - 32px);color:#f1f1f5;font-size:13px;line-height:1.3}
+.p-wait{padding:7px 11px;border-radius:8px;background:#1a1a23;pointer-events:none;text-align:center}
+.p-wait[hidden]{display:none}
+.p-wait-mark{display:block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--gold)}
+.dp-kick{min-height:44px;padding:8px 14px;border:1px solid #ffffff38;border-radius:10px;background:#20202b;font-weight:700;text-align:left}
+.dp-kick svg{width:18px;height:18px;flex:none;fill:currentColor}
+.dp-kick:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+/* Controls and captions are independent layers. */
+.dp-top{position:absolute;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:9px;
+ padding:calc(4px + env(safe-area-inset-top,0px)) 12px 10px;background:linear-gradient(#000b,#0000);color:#fff}
+.dp-top .icon-back{width:36px;height:36px;flex:none}
+.dp-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:650}
+.dp-top,.dp-bar{visibility:hidden;opacity:0;pointer-events:none;transition:opacity .16s,visibility 0s linear .16s}
+.dp-chrome-visible .dp-top,.dp-chrome-visible .dp-bar{visibility:visible;opacity:1;pointer-events:auto;transition-delay:0s}
+.dp-chrome-visible .dp-top{pointer-events:none}
+.dp-chrome-visible .dp-top button{pointer-events:auto}
+.dp-chrome-visible .dp-sub.top{top:calc(50px + env(safe-area-inset-top,0px))}
+.dp-tap-prompt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;padding:7px 13px;
+ border-radius:8px;background:#14141be8;border:1px solid #fff2;color:#eeeef2;font-size:13px;font-weight:650;pointer-events:none}
+.dp-tap-prompt[hidden]{display:none}
+@media(orientation:portrait){.dp-wrap .dp-sub:not(.top){bottom:calc(58px + env(safe-area-inset-bottom,0px))}.dp-tap-prompt{top:46%}}
+@media(prefers-reduced-motion:reduce){.dp-top,.dp-bar{transition:none}}
 .dp-bar{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;align-items:center;gap:10px;
   padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(#0000,#000000d6)}
 .dp-bar button{border:0;flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:#ffffff1f;
@@ -323,6 +343,7 @@ a{color:inherit;text-decoration:none}
 .dp-bar button:active{background:#ffffff38}
 .dp-pp svg,.dp-fs svg{width:17px;height:17px;fill:#fff;stroke:#fff}
 .dp-bar .dp-txt{width:auto;min-width:34px;padding:0 9px;border-radius:9px;font-size:11px;font-weight:800;color:#fff;letter-spacing:.5px}
+@media(max-width:360px){.dp-bar{gap:5px;padding-inline:7px}.dp-bar .dp-txt{padding:0 5px}}
 .dp-t{flex:0 0 auto;font-size:11px;color:#e2e2ea;font-variant-numeric:tabular-nums}
 .dp-track{position:relative;flex:1 1 auto;min-width:40px;height:24px;display:flex;align-items:center;
   touch-action:none;cursor:pointer}
@@ -342,7 +363,7 @@ a{color:inherit;text-decoration:none}
 .dp-hud.on{opacity:1}
 /* 横屏：只留画面，头部/线路/选集收起，全屏看 */
 @media (orientation:landscape){
-  #tabbar{display:none}
+  body:has(#player.open, #liveplay.open) #tabbar{display:none}
   #player .p-head,#player .p-body,#player .p-status,#player .dp-q{display:none}
   #player .p-frame{position:fixed;inset:0;aspect-ratio:auto;z-index:1}
 }
@@ -406,12 +427,26 @@ a{color:inherit;text-decoration:none}
 
 /* ---- 直播 ---- */
 .lv-head{display:flex;align-items:center;gap:10px;padding:14px 16px 6px}
+.lv-refresh{margin-inline-start:auto;min-height:44px;padding:0 12px;border:1px solid currentColor;border-radius:12px;color:var(--text);background:transparent;font:inherit;cursor:pointer}
+.lv-refresh[aria-busy=true]{opacity:.65}
+.lv-refresh-status{margin:0 16px 4px;min-height:1.2em;color:var(--dim);font-size:12px}
+.lv-entry{display:flex;gap:6px;padding:0 16px 10px;overflow:auto}
+.lv-entry button{flex:0 0 auto;min-height:44px;padding:0 10px;color:var(--dim);background:transparent;border:1px solid #ffffff20;border-radius:9px;font:inherit;font-size:13px}
+.lv-entry button[aria-pressed=true]{color:var(--text);border-color:var(--red);font-weight:700}
 .lv-head h2{font-size:19px;font-weight:800;margin:0}
 .lv-head .sub{color:var(--dim);font-size:12px}
 .lv-groups{display:flex;gap:8px;padding:6px 16px 12px;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .lv-groups button{flex:0 0 auto;padding:7px 13px;border-radius:999px;border:1px solid #ffffff14;
   background:#15151b;color:var(--dim);font-size:12.5px}
 .lv-groups button.on{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+#liveOfficialNotice{width:min(90vw,420px);max-width:calc(100vw - 32px);border:1px solid #454650;border-radius:18px;background:#191a22;color:#f4f4f8;padding:22px;box-shadow:0 16px 54px #0008}
+#liveOfficialNotice::backdrop{background:#0009}
+#liveOfficialNotice h2{margin:0 0 10px;font-size:20px;line-height:1.35}
+#liveOfficialNotice p{margin:0 0 18px;color:#d4d4dd;line-height:1.55}
+.live-official-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.live-official-actions button{background:#2b2d3a;color:#fff;border:1px solid #555766;border-radius:9px;min-height:42px;padding:8px 12px;font:inherit}
+.live-official-actions button:first-child{background:#9e2329;border-color:#cf454c}
+.live-official-actions button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .lv-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;padding:0 16px 30px}
 .lv-card{display:flex;flex-direction:column;gap:2px;padding:13px 14px;border-radius:13px;
   background:#16161c;border:1px solid #ffffff0d;text-align:left;overflow:hidden}
@@ -420,14 +455,16 @@ a{color:inherit;text-decoration:none}
 .lv-card span{font-size:11.5px;color:var(--dim)}
 .lv-card.live b::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;
   background:var(--red);margin-right:6px;vertical-align:middle}
-/* 直播播放器：视频铺满整屏（横屏不裁切），控件浮在上面，点画面弹换台面板 */
+/* 直播播放器：视频铺满整屏（横屏不裁切），控件浮在上面，频道有独立按钮 */
 #liveplay{position:fixed;inset:0;z-index:90;background:#000;display:none}
 #liveplay.open{display:block}
 #liveplay .lp-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  background:#000;overflow:hidden}
+  background:#000;overflow:hidden;touch-action:none}
 #liveplay video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
-#liveplay .lp-ui{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity .2s}
-#liveplay .lp-ui.on{opacity:1}
+#liveplay .lp-ui{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .16s,visibility 0s .16s}
+#liveplay .lp-ui.on{opacity:1;visibility:visible;transition-delay:0s}
+#liveplay .lp-ui:not(.on) :is(.lp-head,.lp-foot){pointer-events:none}
+#liveplay .lp-tap-prompt{top:50%}
 #liveplay .lp-head{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;
   padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 30px;pointer-events:auto;color:#fff;
   background:linear-gradient(180deg,#000000cc,#00000000)}
@@ -438,10 +475,10 @@ a{color:inherit;text-decoration:none}
 #liveplay .lp-btn{flex:0 0 auto;width:36px;height:36px;border-radius:50%;background:#ffffff1f;display:flex;
   align-items:center;justify-content:center}
 #liveplay .lp-btn svg{width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2.1}
-#liveplay .lp-foot{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;justify-content:center;
+#liveplay .lp-foot{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;
   padding:34px 14px calc(14px + env(safe-area-inset-bottom,0px));pointer-events:auto;
   background:linear-gradient(0deg,#000000d0,#00000000)}
-#liveplay .lp-foot button{padding:9px 16px;border-radius:10px;background:#1b1b22cc;color:#fff;font-size:13px;
+#liveplay .lp-foot button{min-height:44px;padding:8px 11px;border-radius:10px;background:#1b1b22cc;color:#fff;font-size:13px;
   border:1px solid #ffffff1a;backdrop-filter:blur(6px)}
 #liveplay .lp-foot button:active{background:#2b2b36}
 /* 换台面板 */
@@ -466,6 +503,9 @@ a{color:inherit;text-decoration:none}
   #liveplay .lp-sheet{max-height:88%}
   #liveplay .lp-sheet .lv-grid{grid-template-columns:repeat(4,1fr)}
 }
+  .lp-recovery{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;width:max-content;max-width:85vw;padding:10px 14px;text-align:center;background:#13131ceb;color:#fff;border:1px solid #ffffff30;border-radius:10px;font-size:14px}
+  .lp-recovery[hidden]{display:none}
+  .lp-recovery button{min-height:44px;border:1px solid #ffffff50;background:#252537;color:#fff;border-radius:8px;padding:0 12px}
 </style>
 </head>
 <body>
@@ -512,6 +552,8 @@ a{color:inherit;text-decoration:none}
 <script src="hls.min.js"></script>
 <script src="mac-source.js"></script>
 <script src="live.js"></script>
+<script src="playback-resume.js"></script>
+<script src="playback-recovery.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

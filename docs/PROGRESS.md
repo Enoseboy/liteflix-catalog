@@ -1,9 +1,293 @@
+## 2026-12-21 | 2.7.8 真机验代理 + live 121→131（kaiduan11 → kaiduan12）
+
+- 代理（2.7.8）真机：页面 `fetch('/__proxy?u=…')` 取 http m3u8 → 200 且 m3u8 内地址已改写为 `https://appassets.androidplatform.net/__proxy?u=…`；经代理取分片 5.2MB TS（首字节 0x47，mime video/mp2t）。https 上游直接走（不经代理）。
+- live.json（PR #27 / #28）：iptv-org 中国清单实测 → +17 台（10 个 http 走代理 + 7 个新 https），另给 湖南卫视 / 内蒙古卫视 挂直链 → 真机逐个点开 19 个：**11 通过 / 8 失败**。
+  - 通过：康巴卫视、赤峰新闻综合、楚雄新闻综合、四平新闻综合、通化新闻综合、吉林市新闻综合、吉林生活频道、吉林影视、吉林乡村频道、TV BRICS 中文、内蒙古卫视（NNTV 854×641 截图确认）。
+  - 失败（HEVC-in-TS，hls.js `Unsupported HEVC in M2TS found`）：海峡卫视、厦门卫视、福建少儿频道、潮州公共频道、贵州卫视 4K、湖南卫视；失败（https 无 ACAO，fetch 被 CORS 拦）：宜昌三峡综合、宜昌旅游生活 → 移除，湖南卫视退回仅官网。
+- 最终 live 131 台（83 站内 / 48 仅官网），version `2026.12.21-kaiduan12`；手机已刷新确认 131/83。
+- 又测 fanmingming index.m3u（91 http，只 1 条可用）/ itv.m3u（189 http 全 403）→ 新增浙江卫视官方直链 `http://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8`（走代理，保留官网兜底）→ `kaiduan13`，131 台（84 站内 / 47 仅官网），真机 1920×1080 出画。
+- 注：同一小时内 `LiteFlixLive.refresh(true)` 可能拿到 WebView HTTP 缓存的旧 live.json（bucket 是小时级）；真机测试时直接写入 localStorage 缓存绕过。
+- 另：2.7.6 真机复测片头早期（切第 2 集 t=0.18s 断网 → 停在 14.79s）：**不误换线**、恢复后自动续播 14.68s。
+
+## 2026-12-21 | 2.7.8：代理的 http 上游改原始 Socket（HttpURLConnection 也被明文策略拦）
+
+- 2.7.7 真机测：https 上游经 `/__proxy` 返回 200（m3u8 改写正常），但所有 http 上游都是 502。原因：`usesCleartextTraffic=false` 不只拦 WebView，也拦原生 `HttpURLConnection`。
+- 改：`MainActivity.java` 新增 `fetchRawHttp`（原始 `Socket` 发 HTTP/1.1 GET，处理重定向、Content-Length、chunked、上限 32MB）与 `fetchHttps`（仍用 HttpURLConnection）；`serveProxy` 按协议分流。不放开全局明文、不动清单权限。
+- 校验：`javac -source 8 -target 8` 编译通过；`node --test` 126/126。
+
+## 2026-12-21 | 2.7.7：App 内本地代理（/__proxy）—— 解锁 http 明文直播/点播源
+
+- 安卓壳：`MainActivity.java` 新增 `serveProxy`，页面请求 `https://appassets.androidplatform.net/__proxy?u=<上游地址>` → `shouldInterceptRequest` 用原生 HttpURLConnection 去取（可 http 明文、跟重定向、支持 Range），m3u8 里的子清单/分片/密钥 URI 改写为同样的代理地址；页面仍为 https 同源，不改 `usesCleartextTraffic`、不用 127.0.0.1 服务。
+- 页面：`app.js` 加 `throughProxy(url)`（仅 `http://` 走代理），直播 `playLive` 与点播 `mountDirect` 的 hls.loadSource / v.src 都接入；`live.js` 的 `usable()` 放宽为 http/https（`page` 仍只收 https）。
+- 测试：新增 `tests/live-http-proxy.test.cjs`；`live-catalog-fallback` 的“不可用缓存”样例改用 `rtp://`；`live-startup-phases` 切片包含 `throughProxy` → `node --test` 126/126。
+- 校验：`javac -source 8 -target 8 -cp android.jar` 编译通过。发 2.7.7，真机验代理后另提 live.json 加 http/新 https 源。
+
+## 2026-12-21 | 2.7.6：WebView 收不到 online 事件 → 原生 NetworkCallback 派发
+
+- 2.7.5 真机复查：Android WebView 里 `navigator.onLine` 恒为 true，`online`/`offline` 事件从不触发（同时 `dumpsys connectivity` 默认网络确为 none → 119）。所有基于 `online` 的重试（点播/直播）在真机都是死代码；上一测直播的“自动重连”实际是 `exhausted` 的 20 秒定时重试。
+- 另记：只关 Wi‑Fi 不关飞行模式时手机会切蜂窝，`navigator.onLine` 仍 true（不算断网）。
+- 修：`MainActivity.java` 注册 `ConnectivityManager.NetworkCallback`，`onAvailable` 时 `evaluateJavascript("window.dispatchEvent(new Event('online'))")`（不区分网络类型，只作重试信号）；`onDestroy` 注销；`AndroidManifest.xml` 加 `ACCESS_NETWORK_STATE`。
+- 校验：`javac -source 8 -target 8 -cp android.jar` 编译通过；清单 XML 合法；`node --test` 124/124。已发 2.7.6 并真机复验：点播断网→blocked→恢复后收到 online → 自动重试并续播（停点 295.7s → 295.6s，1920×1080）；直播恢复后立即重连出画 1280×720。
+
+## 2026-12-21 | WP-A0 待验真机：断网保留 ✅ / 直播联网重试 ✅ / 点播联网不重试则修（2.7.5）
+
+- 真机（2.7.4，小米 14 Pro，`svc wifi disable/enable`）验 WP-A0 待验项，详 [debug/2026-12-21-wp-a0-device.md](debug/2026-12-21-wp-a0-device.md)：点播断网保留播放器（「当前线路播放失败，可继续等、重试或手动换线」）✅；手动重试续播到停点附近（986.3s / 停 988.5s）✅；直播断网→「直播中断，将重试当前台（2/5/10 秒）」→「本频道暂无可用线路…」✅，恢复联网后自动重连（当时当成 `online`，实为 20 秒定时重试，见上条）。
+- **修**：点播在 `blocked` 态（`autoFallback:false`，线路播放失败/启动超时）收到 `online` 不重试，与 AGENTS.md「恢复联网后自动重试」不符。`app/playback-recovery.js` 的 `online()` 增加 `blocked && attempt` → `begin(attempt.line,'online')`：只重试当前线路、不自动换线，带已确认进度 checkpoint。
+- 测试：`tests/vod-manual-buffer.test.cjs` 改为「联网只重试当前线路且带 checkpoint，绝不换线」；`node --test` 124/124。
+- 发版：推 `app/**` 触发 release → 2.7.5；真机复验待做（断网→恢复后无需手动点重试即自动续播）。
+- 备查：第一次复现时手动点「重试当前线路」落在 79.5s（停点 364.4s），第二次复现正确（986.3s），未再复现。
+
+## 2026-12-20 | 直播候选补扫收尾 + WP-A0 网络规则归档
+
+- 补扫剩下的 4 个 https 候选：`event.pull.hebtv.com/jishi/cp1|cp2.m3u8`（挂 CCTV-13/14 名）手机能出画 1920×1080 但画面是 TVU 测试卡（Source: XMT_T05 / HB_TVU02）→ PR #20 加入试、PR #21 回退，version → 2026.12.20-kaiduan10，live 121 台（72 站内 / 49 仅官网）；`p2.bdstatic.com` 的 CCTV-2 推流 404；`streamlock` 的人间卫视手机 fetch 卡死超时。三条已记进 TODO 别再收。
+- 归档 2026-12-16 WP-A0 的播放网络规则到 main（`docs/AGENTS.md` + `docs/debug/2026-12-16-a0-network-policy.md`，取自未合并的 PR #10）：蜂窝/Wi-Fi/VPN/有线都允许播放，不做仅 WiFi 开关；删掉 TODO 里与规则冲突的「仅 WiFi 播放开关」条目。
+- tests 124/124。
+
+## 2026-12-20 | 真机抽验第三批新频道：苏州新闻综合 1080p、海宁 720p 通过；hebyun 三台与雅安失败移出
+
+- 通过：苏州新闻综合 1920×1080；海宁新闻综合 1280×720。
+- 失败移出：双滦新闻频道 / 平泉影视频道 / 涉县新闻综合（jwcdnqx.hebyun.com.cn 手机 fetch 返回 HTML 非 m3u8）；雅安新闻综合（play.yunxya.com 返回 403 JSON）。
+- live.json 125 → 121 台（72 站内线路 / 49 仅官网），version → 2026.12.20-kaiduan8；tests 124/124。
+
+## 2026-12-20 | 真机抽验第二批新频道：CGTN Documentary 1080p、太谷 1024×768、张掖 1080p 通过；河北农民/泸县失败移出
+
+- 通过：CGTN Documentary 1920×1080；太谷新闻综合 1024×768；张掖新闻综合 1920×1080（首测 6 秒未出画是慢，12 秒后正常）。
+- 失败移出：河北农民（jwcdnqx.hebyun.com.cn 手机 fetch 返回 HTML 不是 m3u8）；泸县新闻综合（m3u8channel.ganzitv.com 手机 cors fetch 报 Failed to fetch）。
+- live.json 127 → 125 台（76 站内线路 / 49 仅官网），version → 2026.12.20-kaiduan7；tests 124/124。
+
+## 2026-12-20 | 真机抽验新频道：苏州4K 3840×2160、延边卫视 1080p 通过；广西国际真机 CORS 失败移出
+
+- 真机点 苏州4K → 3840×2160 出画；延边卫视 → 1920×1080 出画；CGTN Global Biz → 1920×1080（本轮前抽验）；东方卫视4K → 1920×1080。
+- 广西国际（hlscdn.liangtv.cn）：手机 no-cors 能连、cors fetch 报 Failed to fetch（PC curl 却带 ACAO *），真机 20 秒后「暂无可用线路」→ 从 live.json 移除，version → 2026.12.20-kaiduan6；live 128 → 127 台（78 站内线路 / 49 仅官网）。
+- 其余新增频道待每日测活/后续抽验。
+
+## 2026-12-20 | 直播扩充：+16 台（4K / 国际 / 地方台），来自公开 TVBox 清单实测
+
+- 从 Lightconer/TVBox-Sources 2026-12-20 清单筛出 38 个未收录 https 候选，实测（CORS + 首分片 PMT 视频轨）通过 26 个；挑 16 个加入 live.json：东方卫视4K、苏州4K、CGTN Global Biz、CGTN Documentary、延边卫视、广西国际、河北农民、双滦新闻频道、平泉影视频道、涉县新闻综合、张掖新闻综合、苏州新闻综合、海宁新闻综合、泸县新闻综合、雅安新闻综合、太谷新闻综合（跳过可疑的 CCTV-2/13/14 与重复的 CGTN纪录）。
+- live.json → 128 台（79 站内线路 / 49 仅官网），version 2026.12.20-kaiduan5；tests 124/124。仅数据改动，不触发发版。
+
+## 2026-12-20 | 三沙卫视改直连（官网页面 404 → 实测官方流）；CCTV-9 官网已补
+
+- 2.7.4 真机验证：CCTV-9 纪录 / 三沙卫视（仅官网）出现；点三沙卫视 → 浏览器打开 hnntv.cn 页面 → 404（开端给的页面已失效）。
+- 改：三沙卫视 用官方直连 https://livessws.hnntv.cn/live/ssws_260111hnntv.m3u8（200 + CORS * + 分片 H.264+AAC 实测），去掉 page；live.json → 112 台（63 站内线路 / 49 仅官网），version 2026.12.20-kaiduan4。
+- 保留 hnntv.cn 白名单（以后有可用页面仍可用）；tests 124/124。PR #15 已合入 main：live.json 改动不触发发版（release 只在 app/** 改动时触发），数据即时生效；最新 APK 仍 2.7.4。
+- 2.7.4 真机刷新清单：112 台（63 站内线路 / 49 仅官网）；三沙卫视（站内线路）1280×720 正常出画（currentTime 1.3→11.4s）。
+
+## 2026-12-20 | 直播补齐：CCTV-9 纪录（官网）、三沙卫视（官网 + 白名单 hnntv.cn）
+
+- 手动触发 probe-lists 验证：真实流水线里 gddyrs 保留（kind 还在，没被搬进养源池）；面包台连续 7 天 404 进养源池（live 111 → 110）；新增 fail 6 台（上虞1新闻综合、上虞經濟文化、余姚姚江文化、新昌新聞綜合、萧山新闻综合、江苏公共·新闻 各 1 次）。
+- live.json：补回 CCTV-9 纪录（仅官网 https://tv.cctv.com/live/cctvjilu/）、新增 三沙卫视（仅官网 https://www.hnntv.cn/web_code/channel/sanshaTv.html）→ 112 台（62 站内线路 / 50 仅官网）；version → 2026.12.20-kaiduan3。
+- app/android/.../MainActivity.java：EXT_HOSTS 白名单加 hnntv.cn；tests/live-official-page.test.cjs 新增断言：live.json 里所有 page 域名必须在白名单里。
+- 验证：node --test tests/*.test.cjs 124/124。走 PR 发 2.7.4。
+
+## 2026-12-20 | 直播直连台真机复验：CCTV-7 avc1 约束位兼容 + 3 个纯音频“卫视直连”改回官网
+
+- 2.7.2 真机（小米 14 Pro / Android 17）复验：111 台列表与筛选正常（站内线路 66 / 仅官网 45），9 家片源含 gddyrs 搜索与解析正常，CGTN英语 1920×1080 正常出画。
+- 发现 1：CCTV-7 直连（ldocctv…myqcloud）在 WebView 里 hls.js 报 bufferAddCodecError —— SPS 约束位给出 avc1.640228，MediaSource.isTypeSupported=false；约束位归零成 avc1.640028 后可建 SourceBuffer 并出画（真机 1280×720）。修复：app/app.js 顶部 `installMediaSourceCodecCompat` 包装 addSourceBuffer/isTypeSupported，只在原串不支持时重试归零版本；新增 tests/media-source-codec-compat.test.cjs。
+- 发现 2：12-17 交付里的 吉林卫视 / 海南卫视 / 内蒙古卫视 直连（satellitepull.cnr.cn）分片 PMT 只有 0x0f（AAC 音频）没有视频轨 → 出不了画面。live.json 去掉这 3 条的 url 保留 page（变回 仅官网）；version → 2026.12.20-kaiduan2；站内线路 66 → 63。
+- 验证：node --test tests/*.test.cjs 123/123。已走 PR #13 合入 main 并自动发 2.7.3（release workflow success）。
+- 2.7.3 真机复验（小米 14 Pro / Android 17）：刷新清单后 站内线路 63 / 仅官网 48；CCTV-7 直连 1280×720 连续播放 73.8s；CGTN英语 1920×1080 正常；搜索 9 家片源（含人生）→ 选“人生”→ 第1集 1080×608 正常出画。
+- 全量巡检 63 条站内线路首分片 PMT：59 条有视频轨（H.264+AAC）；4 条暂不通：广州综合 403、江苏公共·新闻 超时、面包台 404、CCTV+ 1 404（留给每日测活/养源池处理）。
+- 发布链路：PR #12（A17–A27 + 开端数据）→ 2.7.2；PR #13（avc1 兼容 + 音频直连改官网）→ 2.7.3；两次 release workflow 均 success，APK 签名指纹 1ca02f6a… 与仓库记录一致。
+
+## 2026-12-20 | 接入开端数据：直播 +33 台，人生（gddyrs）第 9 家直连片源
+
+- 合并 2026-12-17 开端系列逆向交付（仓库此前未提交）：`live.json` 80 → 113 台（补 CCTV-7/8/10/11/12/14/15/16/17 与 24 家卫视；CCTV-7、吉林卫视、海南卫视、内蒙古卫视 4 台带站内直连并保留官网 `page`）；`sources.json` 新增 `gddyrs`（人生，`kind:'gddyrs'`）；`app/mac-source.js` 加 gddyrs 适配（搜索 `/api/video_list`、详情 `/api/video`，`/api/m3u8` 线路放行）；新增 `tests/kaiduan-source.test.cjs`（4 断言）。
+- 验证：`node --test tests/*.test.cjs` 120/120（基线 119 + kaiduan 文件）；2026-12-20 复测 4 条直连清单 200 + CORS、gddyrs 搜索 200 + CORS。未发版、未改 main；联网真机与发版负责人确认后再说。
+- 留给下一位的坑：`live.json` 原有「浙江国际」重名两条，不是本次引入；旧包会把 `gddyrs` 当苹果CMS接口空跑一次（失败静默忽略），上线顺序建议先发带 `mac-source.js` 的包，再改远端 `sources.json`。
+- 同日发现并修一个隐患：`scripts/probe_sources.py` 会把非苹果CMS的 `kind:'gddyrs'` 也拿 `/api.php/provide/vod` 去测（HTTP 404），连续 3 天就会把它搬进养源池——等于每日 workflow 自动把人生源从 `sources.json` 删掉。已改为：`kind` 非空且不是 `cms` 的源直接保留跳过测活，写回时保住 `kind` 字段；新增 `tests/probe_sources_kind_test.py`（离线）。
+
+## 2026-12-19 | A27 R2 QA 打包预检（不是新版本）
+
+- `tools/qa/curated-progressive/prepare.py` 锁定普通 QA 20772；用已记录的真机回读 APK SHA-256 校验参考件，然后对输入和复制后的 17 个资源逐项核路径与字节。版本缺失、资源缺失/多出/被改、参考件不符都拒绝；复制后发现不一致会清理本次草稿。
+- 回归与用法：`tools/qa/curated-progressive/test_prepare.py`、`tools/qa/curated-progressive/README.md`。普通 Node 119/119；15 项离线预检用合成 ZIP，不含真实 APK。未构建签名包、未装手机、未发布。原 A27 同签覆盖与实际播放验收仍需独立检查。
+
+## 2026-12-19 | A27 手机直播起播提示、横屏首页导航
+
+- 119/119；同签小米普通包 20772 覆盖回读，真实触屏横屏首页→直播→CCTV-1 提示留在 App 通过。[文件、复现、测试边界及首版验收失败记录](debug/2026-12-19-phone-a27-live-start.md)。未改 main 和线上清单。
+
+## 2026-12-19 | A26 普通包补测：纪录频道和英语备选入口
+
+- 当前真实目录普通包补测，不是新 App 版本。纪录频道完成15分钟以上观察；英语另一入口仅做短时间起播检查。新增不注入媒体、不操控手机的普通包复测脚本，通过5项边界测试及真实小米短测。[数据、范围及不可推断项](debug/2026-12-19-phone-a26-real-live.md)。
+
+## 2026-12-19 | A26 普通包实际网络复核：CGTN 英语
+
+- 小米非计费Wi-Fi观测 918.0 秒，38/38 次处于出画播放态；另有37/37个不同画面摘要。未改写网络或触碰 main。[实测口径与边界](debug/2026-12-19-phone-a26-real-cgtn.md)。
+
+## 2026-12-19 | a26 按站内线路和仅官网筛选直播
+
+- 小米真机混合分类分别定位站内和官网频道、官网弹层留在App、零条站内线路提示、按分类统计且双入口不重复。是否有站内地址不代表实际可播，独立无拦截实播测试另报。 修改：app/app.js, app/sw.js, app/index.html, tests/live-entry-types.test.cjs。116 项回归，小米受控真机、普通包 20768 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a26-device.md)。未发正式版。
+
+## 2026-12-19 | a25 异常重连不替换为其他节目
+
+- 小米前台真机在受控HLS故障事件下按实际2/5/10秒重试；无同台备线时保留台名并可主动换台，有同名同组、同官方页的不同线路时才自动切该备线，不会误切体育或同名不同官网。本项验收路由与操作，不是商业直播解码验收。 修改：app/app.js, app/sw.js, tests/live-recovery-identity.test.cjs。114 项回归，小米受控真机、普通包 20766 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a25-device.md)。未发正式版。
+
+## 2026-12-19 | a24 直播目录可手动重试且反馈独立于播放
+
+- 小米真机：本机缓存不触网；三节点失败后保留旧台并给出重试，手动三次连击只发一次，回包后显示新台并清除忙碌状态。目录更新不代表媒体已播放。 修改：app/app.js, app/sw.js, app/index.html, tests/live-refresh-action.test.cjs。112 项回归，小米受控真机、普通包 20764 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a24-device.md)。未发正式版。
+
+## 2026-12-19 | a23 直播目录超时切镜像与请求合并
+
+- 小米真机连续三次进入直播，在途请求只有一条；保留旧频道，首镜像响应头发完后停滞，在约8秒终止并从下一镜像自动刷新。本次为受控网络、非广播正片验收。 修改：app/live.js, app/sw.js, tests/live-network-lifecycle.test.cjs。110 项回归，小米受控真机、普通包 20762 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a23-device.md)。未发正式版。
+
+## 2026-12-19 | a22 实时移除的直播分类自动恢复
+
+- 用小米真机触控验证首页及播放器选台：分类下线自动回全部、显示全部四条；存续分类保持选中。四案均使用受控目录，非广播正片验收。 修改：app/app.js, app/sw.js, tests/live-group-reset.test.cjs。108 项回归，小米受控真机、普通包 20760 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a22-device.md)。未发正式版。
+
+## 2026-12-19 | a21 直播首帧前允许手动暂停
+
+- 拦住自制 HLS 清单，用户在零帧点暂停；放行后真机已缓冲解码但时间仍为零，直到用户点播放后 1080p 才前进。未改变系统锁屏或清理数据。 修改：app/app.js, app/sw.js, tests/live-start-hold.test.cjs。106 项回归，小米受控真机、普通包 20758 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a21-device.md)。未发正式版。
+
+## 2026-12-19 | a20 直播状态按解码进度显示
+
+- 未出画不标正在播。小米自制 HLS 首分片截留时 0 帧；真正解码 1920×1080 后显示正在播，暂停及继续状态也与实际媒体进度一致。仅合成样片，不是线上节目。 修改：app/app.js, app/sw.js, tests/live-stage-badge.test.cjs。103 项回归，小米受控真机、普通包 20756 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a20-device.md)。未发正式版。
+
+## 2026-12-19 | a19 直播列表更新不串台
+
+- 播放器按频道身份定位而非旧序号；列表前插或删除频道不会把别的频道标作当前台，过期面板选台仍按实际点击目标。四个真机案例用了模拟目录及截留的媒体请求，未播放在线节目。 修改：app/app.js, app/sw.js, tests/live-stable-station.test.cjs。101 项回归，小米受控真机、普通包 20754 原位覆盖回读和冷启动触屏通过。[记录](debug/2026-12-19-phone-a19-device.md)。未发正式版。
+
+## 2026-12-19 | 手机 A18 直播清单刷新保留当前位置
+
+- app/app.js、app/sw.js、tests/live-refresh-focus.test.cjs。小米四种模拟清单变化不抢焦点和滚动位置；普通包 20752 原位覆盖、回读、实际触屏通过。98 项回归。[真机记录](debug/2026-12-19-phone-a18-device.md)。未验证线上直播。
+
+## 2026-12-19 | 手机 A17 直播目录兜底已过小米真机
+
+- 空缓存、坏缓存时点 CCTV-1 均先在 App 内提示；仅手动打开才切浏览器。普通 QA 20750 同签名覆盖，冷启动触屏复测通过。真实央视站内流未验证，未发版。记录见 [A17 实机](debug/2026-12-19-phone-a17-device.md)。
+
+## 2026-12-18 | 手机直播清单冷启动一致性（A16 后候选，未真机、未发版）
+
+- `app/live.js`：内置 CCTV-1 与根目录 `live.json` 对齐为仅官网，清单不可用也不选用旧的未验证直连。坏缓存清洗后没有频道则显示内置目录并重试清单；刷新后无法写入存储时，本次会话仍使用有效新清单。其他内置台的地址及远程清单未改；不新增片源、不代替央视站内直播。
+- `app/sw.js`：网页版壳缓存升一版，避免缓存旧脚本。
+- 验证：A16 基线 91/91；`tests/live-catalog-fallback.test.cjs` 4 项先 3 失败 1 通过，修复后全库 95/95。离线 Chromium 159（393×851、触屏模拟）两种场景从首页进入直播页：无缓存、全部缓存行不合法。频道显示“仅官网”；初次点击与取消不触发外跳，明确点打开才产生官网打开请求。浏览器拦截全部外部网络，未打开真实官网或断言音视频播放。
+- 下一步：在已授权小米 QA 包中重复两条路径，核对覆盖安装与 native 外跳确认；不清除正式 App 数据。仅到此时才能判下一轮实测通过。
+
+## 2026-12-18 | A16 点播线路刷新保持键盘焦点
+
+- `app/app.js` 只在原焦点属于线路列表时按按钮动作与线路 ID 恢复焦点；不滚动、不抢播放器其他控件焦点。新增 `tests/vod-source-focus.test.cjs`。
+- 91 项 Node 通过；小米自制 1080p：首帧前聚焦 A，确认为正在播放并重绘后仍聚焦 A。焦点移到播放器按钮后，注入同线错误，线路区不抢回来。
+- 普通 QA 20747 已原位覆盖，SHA256 54b8c2d80c5a8ab6c2d61a5bc479963fc640009aecf1f70912430b0ceaf23852；仅开发分支，未发版，未验线上片源或 TalkBack。
+
+## 2026-12-18 | 手机版 A15 点播线路状态
+
+- `app/app.js` 独立实现线路状态文字，区分待解析、无匹配、匹配待播、待确认播放、已确认播放和播放失败。网页入口单列「网页播放」。只有本次会话确认视频帧与播放进度后才显示已确认；错误清掉已确认状态。没有新增来源或接口。
+- `tests/vod-source-labels.test.cjs` 覆盖匹配、未确认、确认与失败；Node 90/90。小米隔离测试使用自制 1080p HLS：首分片截留时未标确认；13 帧、0.609 秒时显示已确认；注入同线终止型错误后显示播放失败。
+- 同包覆盖普通 QA 20744，安装 SHA256 0366226b3fcd964dca111774b60e1a82f58a0f6cea1cf7a43bde979efa0320db。线上片源和电视未验收；不动 main，不发正式版。
+
+## 2026-12-18 | A14 片尾定位不提前标记结束
+
+- 进度条、End 键和横滑定位统一限制最远落点，保留最后一小段；自然播完仍标记结束。
+- 小米真机自制 1080p：48 秒样片，End 和进度条最右端都定位到约 47.5 秒；暂停时未结束，继续播放至约 48 秒才触发 ended。89 项 Node 通过。
+- 同包覆盖普通 QA 20741，SHA256 bd234f531801fa339bd746d5ee76fdd6c1e41f636c56dc6c32afdab3437820c4。十轮都在小米测试机有独立验收，线上片源未验，未发正式版。
+
+## 2026-12-18 | A13 无效会话不改点播进度
+
+- 缓冲未就绪、定位断点尚未完成，或线路已失败时，点击、拖拽及键盘定位不会改播放位置。
+- 小米真机自制 1080p：正常状态定位至 0.700 秒成功；终止型线路错误后，模拟点击 17 秒及 End，位置仍为 0.700 秒。88 项 Node 通过。
+- 已同包覆盖普通 QA 20738，SHA256 2c94eb8a36b4dd4372626734c45ce3a6dae3e24e3f2dde23ad287685da28552d。无正式发版。
+
+## 2026-12-18 | A12 点播失败后停止转圈
+
+- 小米真机自制 1080p：原线自然卡在 3.922 秒（48 帧）；注入终止型线路错误，再投递延迟缓冲事件。状态保持失败，转圈消失且不重启，没有自动换线。
+- Node 87/87；普通 QA 20735 同包覆盖，安装 SHA256 7f8b5f1869619ec301bc9b9f094ffaf492317dff536050d7c611871fcc76a657，无正式发版。
+
+## 2026-12-18 | A11 点播「先播放」等待可解码画面
+
+- 点击「先播放」由当前点播会话处理；跳过默认缓冲时长，但不跳过首帧和断点定位。会话换掉后不执行旧请求。缓冲后继续看的按钮仍保留。
+- Node 86/86。小米真机首次夹具未获得有效判据并原位恢复 A10。复验隔离夹具 20731：截留首分片，点击后未调用播放；释放自制 1080p 首分片后，约 2 秒缓存即同线起播，确认解码 9 帧。
+- 已原位覆盖同一普通 QA 20732，安装 SHA256 a5b62ddd6637348aef028ae60bd7221ba964c51685e9a60048f528e5c779394b。线上片源未测，无正式发版。
+
+## 2026-12-18 | 手机版 A10：起播与断点未就绪时保护播放手势
+
+- 变更：`app/app.js`、`tests/vod-control-startup.test.cjs`。播放按钮与双击不再绕过点播的起播缓冲或断点定位；终止/卸载后的播放器不响应旧播放控件。“先播放”仍从原有单独入口触发；不改直播、离线播放入口或源清单。
+- 验证：Node 84/84；小米真机使用隔离测试 Activity 与自制 1920×1080 HLS，截留首分片，向实际 WebView 投递按钮与双击事件，检查加载中 `play()` 调用为 0。释放分片后双击停于 0.873 秒（15 帧），再次双击在原线路续到 1.470 秒（23 帧）。不是线上片源验收。
+- 安装：同一 QA 应用覆盖，测试包 20725 完成后恢复不含夹具的普通 QA 20726；已校验手机安装 SHA256 `1d4f1e30da7985a6699e1c92fd349ae0762713c865d1bcceb89641fd6a8257b5`。未动 main、正式签名和发版。
+
+## 2026-12-18｜A9 点播连续缓存条 · 第 5/10 轮（开发分支）
+- 改动：app/app.js 只画播放头之后的连续缓存，并在 seek 开始立即重绘；tests/vod-buffer-progress.test.cjs 增加四项回归。
+- 验证：小米隔离包 20719 初测复现旧缓存条停在 11.7174%，当时已跳到 15 秒且前向为零；修复后 20722 真机 1080p，跳到未缓存的 15 秒时显示 0%，片段放行后同线路起播到 15.739599 秒，帧数由 34 增至 50，缓存条重新出现。
+- 共 80 项 Node 测试通过。普通 QA 20723 同包名同签名覆盖并读回 SHA-256 d14f92852113836c9e30fdcd01fa8c72471a6012a4eca891a505b9b432c83401；未使用真实在线片源，不动 main 或正式发布。隔离播放窗在前台时保持亮屏，不修改系统锁屏设置。
+
+## 2026-12-18｜A8 小米真机 16 分钟长播补验
+- 验证：1080p 合成 HLS 960 秒播到尾，11,520 帧、0 掉帧；中途暂停并原线路续播，恢复普通 QA 20718。不是新增第 5 轮，未验线上片库。
+- 改动：docs/PROGRESS.md、docs/QA_A8_LONGPLAY_20261218.md；没有应用或线上清单改动。
+- 证据：[长播实测与边界](QA_A8_LONGPLAY_20261218.md)。
+
+## 2026-12-18 · 2.7.2-a8checkpointqa · 第 4/10 轮（开发分支）
+
+- 改动：`app/app.js` 判定点播线路已失败后，不再让旧视频的异步状态回调或迟到的进度覆盖失败提示和已确认断点；`tests/vod-fatal-retry-ui.test.cjs` 增加回归。
+- 验证：76 项 Node 测试通过。小米隔离包 20715 实际解码自制 1920×1080 HLS 并卡在 7.925 秒。注入终止错误、旧播放器跳到未播放 30 秒再送来迟到错误，重试入口仍在；点重试后 A 线从已确认位置恢复，并实际解码到 9.262 秒，未继承 30 秒。
+- 已在同包名同签名的普通 QA 20716 覆盖安装并核对 APK 哈希，无新增应用入口。未用线上片库，未合并或发版。
+
+## 2026-12-18 · 2.7.2-a7retryqa · 第 3/10 轮（开发分支）
+
+- 改动：`app/app.js` 的点播缓冲计时器在本线路已判定失败后停止改写状态，保留「重试当前线路」；`tests/vod-fatal-retry-ui.test.cjs` 先复现旧计时器覆盖，再验证新行为。没有更改自动换线策略、直播或片库。
+- 验证：75 项 Node 测试通过。Xiaomi 14 Pro 隔离包 20713 实际解码自制 1920×1080 HLS 并卡在 7.916s；在播放器事件层注入 fatal 网络故障，1.7s 后仍显示重试，主动点重试后 QA A 在 8.956s 继续解码。未验证真实外网片库。
+- 同包名同签名覆盖为普通 QA 包 20714，APK 哈希与设备读回一致，MainActivity 冷启动；未增应用、未发布或合并。
+
+## 2026-12-18 · 手机版 A6：缓冲状态及时刷新
+
+- app/app.js、app/playback-recovery.js：暂停等缓冲时按视频/HLS 的实际缓冲刷新；满足连续预缓冲目标后显示「缓冲已就绪」，不自动继续或切线。
+- 74 项 Node 通过；小米隔离合成 1080p 实测，同线卡顿约 7.92 秒，缓到 20.1 秒显示就绪仍暂停，明确继续后同线推进至 9.02 秒。没测公网片源。
+- 同签同 ID 原位覆盖；20712 普通 QA 包不含诊断 Activity/资源，修改的 JS 与验证包和分支字节相同。普通 QA 冷启动通过，正式包未改。
+
+## 2026-12-17 · 手机版 A5：直播官网入口不再自动跳转
+
+- app/app.js、app/index.html：仅官网的频道在 App 内说明暂无可用站内源；取消留在原处，只有明确选择浏览器才外跳。直连频道继续走原播放器，直播清单与点播规则未改。
+- tests/live-official-page.test.cjs：先重现旧版点击立即外跳，再覆盖首次点按、取消、明确打开官网以及直连调用；运行 node --test tests/*.test.cjs。
+- 小米真机：同包原位升级至 20709，首次安装时间未变且未新增应用；CCTV-1 第一次点按保持 App 前台并显示仅官网提示，取消保留直播列表，仅明确按官网按钮才打开浏览器，返回后回到 LiteFlix。73 项 Node 测试通过，包含直连派发回归。未验证央视站内实播或该版点播长播。
+- 隔离测试包沿用同一应用 ID 和 QA 签名覆盖测试，不触发线上 OTA，不改正式包。仅官网不等于已具备央视站内直连。
+
+## 2026-12-17 · 手机版点播手动换线与预缓冲
+
+- `app/app.js`、`app/playback-recovery.js`：点播失败不自动换线，直连预缓冲与主动等待；直播不变。
+- Node 回归及验证范围：[本轮记录](debug/2026-12-17-phone-vod-manual-buffer.md)。
+
 # 项目开发与交接进度日志
+
+## 2026-12-17 · A3 缓冲遥测复验（开发分支）
+
+- docs/debug/2026-12-17-phone-a3-pausing.md 及同名 JSON：原 A3 桌面连续恢复 903 秒；d68f351 补丁后 Windows Chrome 实播中途暂停 10 秒未计入缓冲。测试文件删除末尾多余空行，node --test tests/*.test.cjs 64/64。真机长播未测，未发版。
+
+## 2026-12-17 · A3 后续候选 · 缓冲耗时去掉暂停（未发版）
+
+- 修改 app/app.js：遥测 vod-buffering 仅扣除卡顿区间与用户暂停的重叠时间；原有重试、换线、累计判据及等待计时器保持不变。
+- 新增 tests/buffering-pause-accounting.test.cjs：覆盖多次等待／暂停／继续、暂停期间退出、拖动跳转以及原 8 秒触发阈值。
+- 此候选不包含新版 APK、正式发布或线上资源变更。
+
+## 2026-12-17 · A3 小米隔离播放专项
+
+- 1080p 合成 HLS 自动续播、单击、双击和横滑均通过；线上线路及正式包播放未验。见 docs/debug/2026-12-17-phone-a3-fixture-xiaomi.md。
+
+
+## 2026-12-17 · A3 二次验收（真机安装及导航已验）
+
+- 验证记录：docs/debug/2026-12-17-phone-a3-second-pass.md。Node 60/60，Chrome 隔离壳 A2→A3 首页回归通过；小米第二次正常安装成功，真机首页、搜索和导航通过；真机播放未测。无 APK、业务代码和线上 JSON 变更。
+
+
+## 2026-12-17 · 手机 2.7.2 候选 · 片头卡顿恢复（未发版）
+
+- 修复：直连已有确认进度、但媒体位置不到 8 秒时，持续缓冲超过 8 秒也可以触发原有换线流程。8 秒是等待时长，不是播放位置下限。保留暂停、主动跳转、过期回调及跨集保护；不写入未核实的位置。
+- 文件：app/app.js、app/sw.js、tests/playback-health.test.cjs、docs/PROGRESS.md、docs/TODO.md。根目录线上 JSON、TV 仓、正式签名与发版流程未改。
+- 验证：本分支旧行为先复现 2.25 秒停滞后仍不换线，再回归早期换线、暂停、跳转与自行恢复。实际授权线上线路与真机复验待完成，不做发版结论。
+
+
+## 2026-12-16 · 2.7.2 手机候选（A2 Touch，未发布）
+
+- 基于 main fbfc405，带入 PR #9 的 A1 修复，并加入 A2 在线恢复、点播和直播手势。保留 main 的源清单、内置片库与线上更新记录。
+- 播放器：自有直连点播、缓存和直播统一为单击显隐控件、双击暂停/继续；直播换台使用独立「频道」按钮，手动暂停时不自动重试。网页线路仍由网页处理触控。
+- 改动：`app/{app.js,index.html,mac-source.js,sw.js,health.js,playback-resume.js,playback-recovery.js}`、Android 构建清单、Node 测试与验证文档。
+- 验证：`node --test tests/*.test.cjs`；合成 HLS 和浏览器触屏验证见 [A2 Touch 验证](debug/2026-12-16-phone-a2-touch-qa.md)。隔离测试包不是正式签名包；待小米真机和授权在线片源验收。不能将合并或创建 v* 标签当作构建测试。
+
 
 > 2026-12-14 起源码根改为 `app/`。本文件中早期条目写的 `src/xxx` 现在对应 `app/xxx`，`src/android` 对应 `app/android`，`tools/`、`docs/` 路径不变。
 
 
 > 新条目加在**最上面**。格式见 `AGENTS.md` 第 6 节。
+
+### [2026-12-16] LiteFlix 2.7.2 候选 · WP-A1 整合（未发版）
+- 基线 [6678fa3](https://github.com/Enoseboy/liteflix-catalog/commit/6678fa3)，隔离分支 feat/player-experience-v272。改动：app.js、health.js、index、CMS、续播模块、SW、Android 构建资产、两套 Node 测试及三个调试夹具。
+- 一次集成 #3/#4/#8：暗色加载/44px 按钮、真实起播状态、用户手选优先、旧回调失效和同集检查点。无网络类型限制/新增权限，无生产数据、版本或工作流变更。
+- 验证：Node 49/49＋内层 15/15、真实 Chromium 合成流手切/404/断缓冲皆能续播；独立 2.7.2-a1qa 已验签、真机并装/同包覆盖，合成 HLS 手切和 404 续播及主要界面通过。生产发版与正式包真机仍未做。详见 [A1 验收与风险](debug/2026-12-16-player-experience-v272.md)。
 
 ### [2026-12-15 01:30 UTC+8] Dot · 2.7.1 基线：片源验证分层（离线草稿）
 - 改动：`tools/source_verification_shadow.py`、`tests/test_source_verification_shadow.py`、`docs/DEBUG_SOURCE_VERIFICATION_2026-12-15.md`、本日志。

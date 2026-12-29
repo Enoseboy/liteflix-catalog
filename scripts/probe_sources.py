@@ -145,6 +145,10 @@ def verify_play(url):
 
 
 def check(site):
+    # 非苹果CMS结构的源（例如 gddyrs，kind 字段标明由 app/mac-source.js 专门适配），
+    # 不走 /api.php/provide/vod 测活，直接当活保留，不能被连续失败搬进养源池
+    if site.get("kind") and site["kind"] != "cms":
+        return {**site, "alive": True, "why": "%s 源，不走 CMS 测活，跳过" % site["kind"], "play": True}
     api = site["api"]
     for w in WORDS:
         ok, why, first = search(api, w)
@@ -212,7 +216,10 @@ def main():
             got_back += 1
             print("  ↺ %-6s %-22s 复活，回列表" % (r["name"], r["api"]))
         if r["alive"]:
-            item = {"id": sid, "name": r["name"], "api": r["api"], "on": r.get("on", True)}
+            item = {"id": sid, "name": r["name"], "api": r["api"]}
+            if r.get("kind"):
+                item["kind"] = r["kind"]
+            item["on"] = r.get("on", True)
             keep.append(item)
             fail.pop(sid, None)
             print("  ✔ %-6s %-22s %s" % (r["name"], r["api"], r["why"]))

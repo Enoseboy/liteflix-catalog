@@ -14,6 +14,11 @@
 - 分发：自签名 APK 私发，不上架
 - 合规：只直连公开的苹果CMS V10 采集站
 
+### 播放网络规则（手机与 Android TV）
+
+- 蜂窝、Wi-Fi、VPN、有线网络都允许播放。不得新增仅 Wi-Fi 开关，也不得用网络类型拦截点播或直播。
+- 断网、无可用源时保留播放器和当前进度，不得因此调用 `closePlayer()` 或 `closeLive()`。点播可换源、等待或重试；直播先重试当前台。恢复联网后自动重试，`online` 事件只用于触发重试。
+
 ## 2. 目录
 
 ```
@@ -78,7 +83,7 @@ CI 工作流 `.github/workflows/release.yml` 负责构建、签名、上传、�
 | 文件 | 结构 | 谁读 |
 |---|---|---|
 | `sources.json` | `{version, help, sites:[{id,name,api,on}]}` | 点播页，30 分钟热更新 |
-| `live.json` | `{version, channels:[{name,group,url?,page?}], fail, checked}` | 直播页；有 `url` 才直连，只有 `page` 走官网兜底 |
+| `live.json` | `{version, channels:[{name,group,url?,page?}], fail, checked}` | 直播页；有 `url` 才直连，只有 `page` 走官网兜底。`url` 允许 http（2.7.7+ 走壳内 `/__proxy` 转发；旧版客户端自动忽略 http 源），`page` 只收 https |
 | `nurture.json` | `{version, items:{key:{…deadSince,tries,lastTry,why}}}` | 只在 CI 里用，App 不读 |
 | `catalog.json` | `{version, updated, source, items, rails, rankings, calendar}` | 片库热更新 |
 | `latest.json` | `{version, size, url, notes, updated}` | 检查更新；`notes` 用 `\n` 分行 |

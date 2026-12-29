@@ -1,5 +1,5 @@
 {
- "version": "2026.12.13-2",
+ "version": "2026.12.21-kaiduan13",
  "channels": [
   {
    "name": "CCTV-1 综合",
@@ -42,14 +42,14 @@
    "page": "https://tv.cctv.com/live/cctv13/"
   },
   {
+   "name": "CCTV-9 纪录",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctvjilu/"
+  },
+  {
    "name": "湖南卫视",
    "group": "卫视",
    "page": "https://www.mgtv.com/live/"
-  },
-  {
-   "name": "浙江卫视",
-   "group": "卫视",
-   "page": "https://www.cztv.com/live"
   },
   {
    "name": "江苏卫视",
@@ -87,16 +87,6 @@
    "url": "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/cctv_4/live.livx/playlist.m3u8"
   },
   {
-   "name": "CCTV-4 美洲",
-   "group": "央视",
-   "url": "https://cdnbarinas.tvzamora.com/cctv/index.m3u8"
-  },
-  {
-   "name": "CCTV-9 纪录",
-   "group": "央视",
-   "url": "https://xykt-fix.github.io/Y77.m3u8"
-  },
-  {
    "name": "CGTN",
    "group": "央视",
    "url": "https://hlspackager.akamaized.net/live/DB/CGTN_ENGLISH/HLS/CGTN_ENGLISH.m3u8"
@@ -105,11 +95,6 @@
    "name": "CGTN 纪录",
    "group": "央视",
    "url": "https://hlspackager.akamaized.net/live/DB/CGTN_DOCUMENTARY/HLS/CGTN_DOCUMENTARY.m3u8"
-  },
-  {
-   "name": "CGTN 西语",
-   "group": "央视",
-   "url": "https://cdnbarinas.tvzamora.com/cgtn/index.m3u8"
   },
   {
    "name": "安徽卫视",
@@ -307,21 +292,6 @@
    "url": "https://liveplus.lzr.com.cn/xwzh/HD/live.m3u8"
   },
   {
-   "name": "哈尔滨影视",
-   "group": "海外",
-   "url": "https://stream.hrbtv.net/yspd/playlist.m3u8"
-  },
-  {
-   "name": "哈尔滨新闻综合",
-   "group": "海外",
-   "url": "https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594"
-  },
-  {
-   "name": "安顺新闻综合",
-   "group": "海外",
-   "url": "https://hplayer1.juyun.tv/camera/154379194.m3u8"
-  },
-  {
    "name": "广州综合",
    "group": "海外",
    "url": "https://tencentplaybusiness.gztv.com/live/zonghes.m3u8"
@@ -362,11 +332,6 @@
    "url": "https://stream.jmtv.com.cn/xwzh/sd/live.m3u8?_upt=341f4b8e1791883036"
   },
   {
-   "name": "面包台",
-   "group": "海外",
-   "url": "https://video.bread-tv.com:8091/hls-live24/online/index.m3u8"
-  },
-  {
    "name": "CGTN英语",
    "group": "央视IPV4",
    "url": "https://english-livebkali.cgtn.com/live/encgtn_0.m3u8"
@@ -400,13 +365,245 @@
    "name": "浙江少儿",
    "group": "浙江频道",
    "url": "https://ali-m-l.cztv.com/channels/lantian/channel008/1080p.m3u8"
+  },
+  {
+   "name": "CCTV-7 国防军事",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv7/",
+   "url": "https://ldocctvwbcdtxy.liveplay.myqcloud.com/ldocctvwbcd/cdrmldcctv7_1_td.m3u8"
+  },
+  {
+   "name": "CCTV-8 电视剧",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv8/"
+  },
+  {
+   "name": "CCTV-10 科教",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv10/"
+  },
+  {
+   "name": "CCTV-11 戏曲",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv11/"
+  },
+  {
+   "name": "CCTV-12 社会与法",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv12/"
+  },
+  {
+   "name": "CCTV-14 少儿",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctvchild/"
+  },
+  {
+   "name": "CCTV-15 音乐",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv15/"
+  },
+  {
+   "name": "CCTV-16 奥林匹克",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv16/"
+  },
+  {
+   "name": "CCTV-17 农业农村",
+   "group": "央视",
+   "page": "https://tv.cctv.com/live/cctv17/"
+  },
+  {
+   "name": "北京卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002309"
+  },
+  {
+   "name": "四川卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002516"
+  },
+  {
+   "name": "广东卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002485"
+  },
+  {
+   "name": "广西卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002509"
+  },
+  {
+   "name": "东南卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002484"
+  },
+  {
+   "name": "云南卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190402"
+  },
+  {
+   "name": "吉林卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190405"
+  },
+  {
+   "name": "天津卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600152137"
+  },
+  {
+   "name": "宁夏卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190737"
+  },
+  {
+   "name": "山东卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002513"
+  },
+  {
+   "name": "山西卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190407"
+  },
+  {
+   "name": "江西卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002503"
+  },
+  {
+   "name": "河南卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002525"
+  },
+  {
+   "name": "海南卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002506"
+  },
+  {
+   "name": "湖北卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002508"
+  },
+  {
+   "name": "甘肃卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190408"
+  },
+  {
+   "name": "贵州卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002490"
+  },
+  {
+   "name": "辽宁卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002505"
+  },
+  {
+   "name": "重庆卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002531"
+  },
+  {
+   "name": "陕西卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190400"
+  },
+  {
+   "name": "青海卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190406"
+  },
+  {
+   "name": "兵团卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600193252"
+  },
+  {
+   "name": "内蒙古卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600190401",
+   "url": "https://cdn4.skygo.mn/live/disk1/NeigMGL/HLSv3-FTA/NeigMGL.m3u8"
+  },
+  {
+   "name": "黑龙江卫视",
+   "group": "卫视",
+   "page": "https://www.yangshipin.cn/tv/home?pid=600002498"
+  },
+  {
+   "name": "三沙卫视",
+   "group": "卫视",
+   "url": "https://livessws.hnntv.cn/live/ssws_260111hnntv.m3u8"
+  },
+  {
+   "name": "东方卫视4K",
+   "group": "4K8K频道",
+   "url": "https://bp-resource-dfl.bestv.cn/148/3/video.m3u8"
+  },
+  {
+   "name": "苏州4K",
+   "group": "4K8K频道",
+   "url": "https://tylive.kan0512.com/norecord/csztv4k_4k.m3u8"
+  },
+  {
+   "name": "CGTN Global Biz",
+   "group": "央视IPV4",
+   "url": "https://fastlive.cctvplus.com/out/v1/2b3d8a0c805d437f9dc85b764c2ac599/index.m3u8"
+  },
+  {
+   "name": "CGTN Documentary",
+   "group": "央视IPV4",
+   "url": "https://amg00405-rakutentv-cgtndocumentary-rakuten-0ql8j.amagi.tv/master.m3u8"
+  },
+  {
+   "name": "延边卫视",
+   "group": "卫视",
+   "url": "https://srs.iyb983.cn/video/CYS/index.m3u8"
+  },
+  {
+   "name": "张掖新闻综合",
+   "group": "地方台",
+   "url": "https://play.kankanlive.com/live/1720583434627241.m3u8"
+  },
+  {
+   "name": "苏州新闻综合",
+   "group": "地方台",
+   "url": "https://live-auth.51kandianshi.com/szgd/csztv1.m3u8"
+  },
+  {
+   "name": "海宁新闻综合",
+   "group": "地方台",
+   "url": "https://p2hs.vzan.com/slowlive/317913155078575177/live.m3u8"
+  },
+  {
+   "name": "太谷新闻综合",
+   "group": "地方台",
+   "url": "https://p2.vzan.com/slowlive/596867413819827251/live.m3u8?zbid=1725814272&tpid=1516989100&type=0"
+  },
+  {
+   "name": "四平新闻综合",
+   "group": "地方台",
+   "url": "http://stream2.jlntv.cn/sptv/sd/live.m3u8"
+  },
+  {
+   "name": "吉林市新闻综合",
+   "group": "地方台",
+   "url": "https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/7e8474e6daea44ccaa5aa2300191439e/index.m3u8"
+  },
+  {
+   "name": "TV BRICS 中文",
+   "group": "海外",
+   "url": "https://chibrics.mediacdn.ru/cdn/brics/chinese/playlist.m3u8"
   }
  ],
  "fail": {
-  "CCTV-9 纪录": 3,
-  "安顺新闻综合": 3,
-  "安徽卫视": 2,
-  "CCTV-4 美洲": 1
+  "安徽卫视": 1,
+  "CCTV+ 1": 1,
+  "四平新闻综合": 1,
+  "吉林市新闻综合": 1
  },
- "checked": "2026-12-14 17:10 UTC"
+ "checked": "2026-12-29 02:10 UTC"
 }
