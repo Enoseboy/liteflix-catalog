@@ -1847,6 +1847,7 @@
     v.addEventListener('playing',endStall);
     state.mountCleanup = () => {
       active = false;
+      clearTimeout(proxyUnknownErrorTimer);
       disposeControls?.();
       v.removeEventListener('liteflix-vod-play-now',requestPlayNow);
       if(frameRequest!==undefined)v.cancelVideoFrameCallback?.(frameRequest);
@@ -1856,6 +1857,7 @@
       session.dispose();
     };
 
+    let proxyUnknownErrorTimer = null;
     if (window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({
         // Do not round a resume point near a segment end into the next fragment.
@@ -1867,6 +1869,7 @@
       hls.on(window.Hls.Events.BUFFER_APPENDED,refreshHeldBuffer);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
         if (!current()) return;
+        if (proxyRetried) { proxyManifestParsed = true; clearTimeout(proxyUnknownErrorTimer); proxyUnknownErrorTimer = null; proxyUnknownGraceUntil = Date.now() + 2000; }
         buildQuality(m, res, ctx);
         nudge();
       });
@@ -1903,12 +1906,26 @@
       });
       hls.on(window.Hls.Events.ERROR, (evt, data) => {
         if (!current() || !data || !data.fatal) return;
+        if (proxyRetried && hlsErrorUrl(data) === res.url) return; // old direct request after retry
+        if (proxyRetried && !hlsErrorUrl(data) && isZeroStatusManifestError(data)) {
+          if (proxyManifestParsed && Date.now() <= proxyUnknownGraceUntil) return;
+          if (!proxyManifestParsed && !proxyUnknownErrorTimer) {
+            proxyUnknownErrorTimer = setTimeout(() => { proxyUnknownErrorTimer = null; if (current() && !proxyManifestParsed) failed(); }, 25000);
+          }
+          if (!proxyManifestParsed) return;
+        }
+        if (!proxyRetried && shouldRetryHttpsManifest(res.url, data)) {
+          proxyRetried = true;
+          hls.loadSource(proxyUrl(res.url));
+          return;
+        }
         if (!recovered && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
           recovered = true;
           try { hls.recoverMediaError(); return; } catch (_) { /* report failure on this line */ }
         }
         failed();
       });
+      let proxyRetried = false, proxyManifestParsed = false, proxyUnknownGraceUntil = 0;
       hls.loadSource(throughProxy(res.url));
       hls.attachMedia(v);
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
@@ -3197,6 +3214,22 @@
     return 'https://appassets.androidplatform.net/__proxy?u=' + encodeURIComponent(s);
   }
 
+  function proxyUrl(url) {
+    return 'https://appassets.androidplatform.net/__proxy?u=' + encodeURIComponent(url);
+  }
+  function hlsErrorUrl(data) { return data?.context?.url || data?.response?.url || ''; }
+  function isZeroStatusManifestError(data) {
+    return data?.type === window.Hls?.ErrorTypes?.NETWORK_ERROR && data?.details === 'manifestLoadError' && data?.response?.code === 0;
+  }
+  function shouldRetryHttpsManifest(url, data) {
+    if (!isZeroStatusManifestError(data)) return false;
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' && !['appassets.androidplatform.net','localhost','127.0.0.1','[::1]'].includes(u.hostname.toLowerCase()) &&
+        (!hlsErrorUrl(data) || hlsErrorUrl(data) === url);
+    } catch (_) { return false; }
+  }
+
   function playLive(url,flow,token){
     const old=$('#lvVideo');if(!old)return;
     const v=old.cloneNode(false);old.replaceWith(v);syncLivePlayButton();
@@ -3236,13 +3269,30 @@
     if(!(window.Hls&&window.Hls.isSupported())){v.src=throughProxy(url);play();return;}
     const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
     state.liveHls=hls;
-    hls.on(window.Hls.Events.ERROR,(_,data)=>{if(current()&&data?.fatal)flow.fail(token,'fatal');});
-    hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{advance(1);play();});
+    let proxyRetried=false,proxyManifestParsed=false,proxyUnknownGraceUntil=0,proxyUnknownErrorTimer=null;
+    state.liveProxyRetryCleanup=()=>{clearTimeout(proxyUnknownErrorTimer);proxyUnknownErrorTimer=null;};
+    hls.on(window.Hls.Events.ERROR,(_,data)=>{
+      if(!current()||!data?.fatal)return;
+      if(proxyRetried&&hlsErrorUrl(data)===url)return;
+      if(proxyRetried&&!hlsErrorUrl(data)&&isZeroStatusManifestError(data)){
+        if(proxyManifestParsed&&Date.now()<=proxyUnknownGraceUntil)return;
+        if(!proxyManifestParsed&&!proxyUnknownErrorTimer){
+          proxyUnknownErrorTimer=setTimeout(()=>{proxyUnknownErrorTimer=null;if(current()&&!proxyManifestParsed)flow.fail(token,'fatal');},25000);
+        }
+        if(!proxyManifestParsed)return;
+      }
+      if(!proxyRetried&&shouldRetryHttpsManifest(url,data)){
+        proxyRetried=true;hls.loadSource(proxyUrl(url));return;
+      }
+      flow.fail(token,'fatal');
+    });
+    hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{if(!current())return;if(proxyRetried){proxyManifestParsed=true;clearTimeout(proxyUnknownErrorTimer);proxyUnknownErrorTimer=null;proxyUnknownGraceUntil=Date.now()+2000;}advance(1);play();});
     hls.on(window.Hls.Events.FRAG_BUFFERED,()=>advance(2));
     hls.loadSource(throughProxy(url));hls.attachMedia(v);
   }
 
   function destroyLive(){
+    state.liveProxyRetryCleanup?.();state.liveProxyRetryCleanup=null;
     state.liveGesture=null;
     state.liveUserPaused=false;
     state.liveCancelGesture?.();
