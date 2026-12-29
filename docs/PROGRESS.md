@@ -1,5 +1,16 @@
 # 项目开发与交接进度日志
 
+## 2026-12-29 · PR #5 v1.1
+
+- tests/test_source_registry.py 新增 CLI 子进程验证。5000 位整数触发退出码 2，标准输出为空，错误信息不含路径、原值或堆栈。下列命令验证 Python 18 项、Node.js 28 项均通过。无后缀媒体仍须单独核验。
+
+## 2026-12-29 · PR #5 本地修复 v1.0
+
+- tools/source_registry.py 在解析路径前拒绝混合分隔符 UNC，统一处理 JSON 数值解析错误，扩充媒体后缀。tests/test_source_registry.py 增加三组回归。
+- 验证命令见下方。后缀筛选无法识别无扩展名的媒体，未探测远端内容。
+
+`python -B -m unittest discover -s tests` 和 `node --test tests/*.test.cjs`
+
 > 2026-12-14 起源码根改为 `app/`。本文件中早期条目写的 `src/xxx` 现在对应 `app/xxx`，`src/android` 对应 `app/android`，`tools/`、`docs/` 路径不变。
 
 

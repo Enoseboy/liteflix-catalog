@@ -7,6 +7,8 @@ import io
 import json
 from pathlib import Path
 import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -36,6 +38,46 @@ def review(*entries, use="household", territory="CN"):
 
 
 class SourceRegistryTests(unittest.TestCase):
+    def test_mixed_unc_prefixes_rejected_before_resolution(self):
+        for name in (r"\/host/share/config.json", r"/\host\share\config.json"):
+            with self.subTest(name=name), patch.object(Path, "resolve", side_effect=OSError) as resolve:
+                with self.assertRaises(REGISTRY.InvalidRegistry):
+                    REGISTRY.local_registry(name)
+                resolve.assert_not_called()
+
+    def test_cli_oversized_integer_is_redacted(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "private-marker.json"
+            p.write_text('{"schema_version":' + "9" * 5000 + ',"sources":[]}', encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                status = REGISTRY.main(["--registry", str(p), "--use", "qa", "--territory", "CN"])
+            self.assertEqual(status, 2)
+            self.assertEqual(out.getvalue(), "")
+            for marker in ("Traceback", "private-marker", str(p), "9" * 20):
+                self.assertNotIn(marker, err.getvalue())
+
+    def test_oversized_integer_process_exit_code(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "private-marker.json"
+            path.write_text('{"schema_version":' + "9" * 5000 + ',"sources":[]}', encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-I", str(ROOT / "tools" / "source_registry.py"),
+                 "--registry", str(path), "--use", "qa", "--territory", "CN"],
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "")
+            self.assertTrue(result.stderr.startswith("Registry rejected: "))
+            for marker in ("Traceback", "private-marker", str(path), "9" * 20):
+                self.assertNotIn(marker, result.stderr)
+
+    def test_direct_video_suffixes_rejected_with_optional_slash(self):
+        for suffix in ("avi", "flv", "m4v"):
+            for ending in (suffix, suffix.upper() + "/"):
+                with self.subTest(ending=ending), self.assertRaises(REGISTRY.InvalidRegistry):
+                    review(entry(root="https://media.example.com/video." + ending))
+
     def test_expected_priority_and_redacted_deterministic_report(self):
         items = [
             entry("public-works", "open_catalog", "public_domain",

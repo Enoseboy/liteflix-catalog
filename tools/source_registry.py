@@ -29,7 +29,9 @@ REGION = re.compile(r"[A-Z]{2}")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 PATH = re.compile(r"/[A-Za-z0-9._~/-]*")
-MEDIA_SUFFIXES = {".m3u", ".m3u8", ".mpd", ".mp4", ".mkv", ".ts", ".webm", ".mov", ".ism", ".mp3", ".aac"}
+MEDIA_SUFFIXES = {".m3u", ".m3u8", ".mpd", ".mp4", ".mkv", ".ts", ".webm", ".mov", ".ism", ".mp3", ".aac",
+                  ".avi", ".flv", ".m4v", ".wmv", ".mpeg", ".mpg", ".3gp", ".m4s", ".m2ts",
+                  ".ogg", ".ogv", ".m4a", ".wav", ".flac", ".opus"}
 
 
 class InvalidRegistry(ValueError):
@@ -60,7 +62,7 @@ def date_value(text):
 
 def local_registry(name):
     # Always opt-in to a named, regular local file; never fetch a URL or UNC share.
-    if name.startswith(("//", "\\\\")) or "://" in name:
+    if name.replace("\\", "/").startswith("//") or "://" in name:
         raise InvalidRegistry("use a local registry file, not a URL or network share")
     try:
         path = Path(name).resolve(strict=True)
@@ -77,7 +79,9 @@ def local_registry(name):
     try:
         return json.loads(data.decode("utf-8-sig"), object_pairs_hook=strict_object,
                           parse_constant=reject_constant)
-    except (UnicodeError, json.JSONDecodeError, RecursionError):
+    except InvalidRegistry:
+        raise
+    except (ValueError, RecursionError):
         raise InvalidRegistry("invalid UTF-8 JSON registry") from None
 
 

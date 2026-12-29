@@ -1,5 +1,7 @@
 # LiteFlix 待办池
 
+- [x] 2026-12-29 · PR #5 本地修复 v1.0：拒绝混合 UNC、处理超长整数、过滤常见媒体直链。仅本地验证。
+
 > 2026-12-14 起源码根改为 `app/`。本文件中早期条目写的 `src/xxx` 现在对应 `app/xxx`，`src/android` 对应 `app/android`，`tools/`、`docs/` 路径不变。
 
 
