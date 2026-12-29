@@ -13,8 +13,8 @@ const noop = () => {};
 
 // Exercise the actual click handler, player and health module. DOM, CDNs, timers
 // and video events are local doubles; boot, gestures and subtitles are not run.
-function setup() {
-  const nodes = new Map(), timers = new Map(), intervals = new Map(), storage = new Map();
+function setup(storage = new Map()) {
+  const nodes = new Map(), timers = new Map(), intervals = new Map();
   const node = id => {
     const listeners = {}, classes = new Set(id === 'player' ? ['open'] : []);
     const el = {
@@ -62,7 +62,7 @@ function setup() {
     Hls, LiteFlixMac: mac, LiteFlixSettings: { get: () => ({ autoSkip: true }) },
     LiteFlixStore: { addHistory: noop }, LiteFlixLibrary: { byId: () => media },
     LiteFlixLines: { order: () => lines, urlFor: l => 'about:blank#' + l.id },
-    localStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v) },
+    localStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem:k=>storage.delete(k) },
     fetch: async () => ({ type: 'opaque', status: 0, ok: false }),
     document: {
       readyState: 'loading', addEventListener: noop, createElement: () => node(''),
@@ -78,10 +78,11 @@ function setup() {
   sb.window = sb;
   vm.createContext(sb);
   vm.runInContext(read('health.js'), sb);
+  vm.runInContext(read('vod-quality.js'), sb);
   vm.runInContext(read('playback-resume.js'), sb);
   vm.runInContext(read('playback-recovery.js'), sb);
   const marker = '  function boot() {';
-  const hooks = '  mountControls = () => {}; global.api = { state, chipState, webDot, onClick, mountDirect, loadLine, switchDirect, closePlayer, openOfflinePlayer };';
+  const hooks = '  mountControls = () => {}; global.api = { state, VOD_QUALITY, qualityRank, startDirect, chipState, webDot, onClick, mountDirect, loadLine, switchDirect, closePlayer, openOfflinePlayer };';
   vm.runInContext(read('app.js').replace(marker, hooks + '\n' + marker), sb);
   const api = sb.api;
   api.state.m = media;
@@ -211,6 +212,183 @@ test('fatal direct error is not confused with a cached match or a manual switch'
   assert.notEqual(x.chipState('Y'), 'fail');
 });
 
+test('manual VOD switch after a fatal network error resumes only a compatible source', async () => {
+  for (const compatible of [true, false]) {
+    const x = setup();
+    x.state.directAll = ['X', 'Y'].map(id => ({
+      ...direct(id), vodName: media.name, total: 1,
+      vodYear: id === 'Y' && !compatible ? '2025' : String(media.year)
+    }));
+    await x.switchDirect('X');
+    const old = x.get('pVideo');
+    Object.assign(old, { paused: false, readyState: 3, videoWidth: 640, videoHeight: 360, currentTime: 37 });
+    old.emit('playing');
+    old.currentTime = 37.25;
+    old.emit('timeupdate');
+    assert.equal(x.chipState('X'), 'ok');
+
+    x.state.hls.emit('error', { fatal: true, type: 'network' });
+    assert.equal(x.get('pVideo'), old);
+    assert.equal(x.chipState('X'), 'fail');
+    // A late event from the failed line must neither advance nor clear the saved position.
+    old.currentTime = 78;
+    old.emit('timeupdate');
+    old.emit('ended');
+
+    await x.switchDirect('Y');
+    const next = x.get('pVideo');
+    assert.equal(x.state.direct.site.id, 'Y');
+    next.emit('loadedmetadata');
+    assert.equal(next.currentTime, 0);
+    next.seekable = { length: 1, start: () => 0, end: () => next.duration };
+    next.emit('progress');
+    assert.equal(next.currentTime, compatible ? 37.25 : 0);
+  }
+});
+
+// Only resolve a request when the test chooses to. No media or network access.
+function pendingVodSwitch(failure = 'before') {
+  const x = setup(), events = new EventTarget();
+  x.sb.addEventListener = events.addEventListener.bind(events);
+  x.sb.removeEventListener = events.removeEventListener.bind(events);
+  const calls = [], requests = {};
+  x.mac.resolveOn = id => new Promise((resolve, reject) => {
+    calls.push(id);
+    requests[id] = { resolve, reject };
+  });
+  const old = x.mount('X');
+  Object.assign(old, { paused: false, readyState: 3, videoWidth: 640, videoHeight: 360, currentTime: 41 });
+  old.emit('playing');
+  old.currentTime = 41.25;
+  old.emit('timeupdate');
+  assert.equal(x.chipState('X'), 'ok');
+  const fail = () => x.state.hls.emit('error', { fatal: true, type: 'network' });
+  if (failure === 'before') fail();
+  const selecting = x.switchDirect('Y');
+  if (failure === 'during') fail();
+  return { x, old, calls, requests, selecting, online: () => events.dispatchEvent(new Event('online')) };
+}
+
+for (const timing of ['before', 'during']) {
+  test('held VOD reconnect retries X once with its confirmed point after Y fails (X failed ' + timing + ' selection)', async () => {
+    const { x, old, calls, requests, selecting, online } = pendingVodSwitch(timing);
+    online();
+    if (timing === 'during') online();
+    assert.deepEqual(calls, ['Y']);
+    assert.equal(x.get('pVideo'), old);
+    if (timing === 'before') requests.Y.resolve(null);
+    else requests.Y.reject(new Error('lookup failed'));
+    await selecting;
+    x.run(120);
+    assert.deepEqual(calls, ['Y', 'X']);
+    assert.equal(x.get('pStatus').className, 'p-status');
+    assert.match(x.get('pMsg').textContent, /正在.*(重试|解析)/);
+    online();
+    old.currentTime = 79;
+    old.emit('timeupdate');
+    old.emit('ended');
+    requests.X.resolve(direct('X'));
+    await new Promise(setImmediate);
+    const video = x.get('pVideo');
+    assert.notEqual(video, old);
+    assert.equal(x.state.direct.site.id, 'X');
+    video.emit('loadedmetadata');
+    assert.equal(video.currentTime, 0);
+    video.seekable = { length: 1, start: () => 0, end: () => video.duration };
+    video.emit('progress');
+    assert.equal(video.currentTime, 41.25);
+    video.emit('seeked');
+    online();
+    assert.deepEqual(calls, ['Y', 'X']);
+  });
+}
+
+test('held VOD reconnect cannot revive X after a successful switch or close', async () => {
+  for (const close of [false, true]) {
+    const { x, calls, requests, selecting, online } = pendingVodSwitch();
+    online();
+    if (close) x.closePlayer();
+    requests.Y.resolve(close ? null : direct('Y'));
+    await selecting;
+    online();
+    x.run(8000);
+    assert.deepEqual(calls, ['Y']);
+    assert.equal(x.state.direct?.site.id, close ? undefined : 'Y');
+    assert.equal(x.get('player').classList.contains('open'), !close);
+    if (close) assert.equal(x.get('pVideo'), undefined);
+  }
+});
+
+test('held VOD reconnect needs both a failed line and an online signal', async () => {
+  for (const failure of ['before', 'none']) {
+    const { x, old, calls, requests, selecting, online } = pendingVodSwitch(failure);
+    if (failure === 'none') online();
+    requests.Y.resolve(null);
+    await selecting;
+    assert.deepEqual(calls, ['Y']);
+    assert.equal(x.get('pVideo'), old);
+    if (failure === 'before') {
+      online();
+      x.run(120);
+      assert.deepEqual(calls, ['Y', 'X']);
+    }
+  }
+});
+
+test('held VOD reconnect discards a late retry result when a new choice or close wins', async () => {
+  for (const close of [false, true]) {
+    const { x, calls, requests, selecting, online } = pendingVodSwitch();
+    online();
+    requests.Y.resolve(null);
+    await selecting;
+    x.run(120);
+    assert.deepEqual(calls, ['Y', 'X']);
+    if (close) x.closePlayer();
+    else {
+      const change = x.switchDirect('Y');
+      requests.Y.resolve(direct('Y'));
+      await change;
+    }
+    const winner = x.get('pVideo');
+    requests.X.resolve(direct('X'));
+    await new Promise(setImmediate);
+    online();
+    assert.equal(x.get('pVideo'), winner);
+    assert.equal(x.state.direct?.site.id, close ? undefined : 'Y');
+    assert.deepEqual(calls, close ? ['Y', 'X'] : ['Y', 'X', 'Y']);
+  }
+});
+
+test('held VOD reconnect reuses the same X lookup if another manual choice also fails', async () => {
+  for (const retryFirst of [true, false]) {
+    const { x, calls, requests, selecting, online } = pendingVodSwitch();
+    online();
+    requests.Y.resolve(null);
+    await selecting;
+    x.run(120);
+    const second = x.switchDirect('Z');
+    if (retryFirst) {
+      requests.X.resolve(direct('X'));
+      await new Promise(setImmediate);
+      assert.equal(x.get('pVideo'), undefined);
+      assert.match(x.get('pMsg').textContent, /解析 Z/);
+    }
+    requests.Z.resolve(null);
+    await second;
+    if (!retryFirst) {
+      assert.match(x.get('pMsg').textContent, /正在重试原线路/);
+      requests.X.resolve(direct('X'));
+    }
+    await new Promise(setImmediate);
+    assert.deepEqual(calls, ['Y', 'X', 'Z']);
+    assert.equal(x.state.direct?.site.id, 'X');
+    const video = x.get('pVideo');
+    video.seekable = { length: 1, start: () => 0, end: () => video.duration };
+    video.emit('progress');
+    assert.equal(video.currentTime, 41.25);
+  }
+});
+
 test('initial delay does not start web; manual B still wins over late lookup', async () => {
   for (const manual of [false, true]) {
     const x = setup();
@@ -314,4 +492,183 @@ test('stall offers same-line hold and wait, then playback only when explicitly r
  assert.match(x.get('pMsg').textContent,/已缓冲 8.0 秒/);assert.equal(plays,0);
  x.click({act:'vodPlayNow'});await Promise.resolve();assert.equal(plays,1);
  assert.equal(v.currentTime,2.25);assert.equal(x.get('pVideo'),v);
+});
+
+test('fatal stops cached frames once, stale fatal leaves the next manual choice alone', async () => {
+  const x = setup();
+  x.state.directAll = ['X', 'Y'].map(id => ({
+    ...direct(id), vodName: media.name, total: 1, vodYear: String(media.year)
+  }));
+  await x.switchDirect('X');
+  const old = x.get('pVideo'), hls = x.state.hls;
+  let pauses = 0;
+  Object.assign(old, { paused:false, readyState:3, videoWidth:640, videoHeight:360, currentTime:9.5,
+    pause() { pauses++; this.paused = true; this.emit('pause'); } });
+  old.emit('playing');
+  old.currentTime = 9.931;
+  old.emit('timeupdate');
+  const fail = () => hls.emit('error', { fatal:true, type:'network' });
+  fail();
+  fail();
+  assert.equal(old.paused,true);
+  assert.equal(pauses,1);
+  await x.switchDirect('Y');
+  const next = x.get('pVideo');
+  next.emit('loadedmetadata');
+  next.seekable = { length:1, start:() => 0, end:() => next.duration };
+  next.emit('progress');
+  assert.equal(next.currentTime,9.931);
+  next.paused = false;
+  next.pause = () => { next.paused = true; };
+  fail();
+  assert.equal(next.paused,false);
+  assert.equal(x.state.direct.site.id,'Y');
+});
+
+test('blocked direct VOD merges a reconnect burst and retries a later media failure', async () => {
+  const { x, old, calls, requests, selecting, online } = pendingVodSwitch();
+  requests.Y.resolve(null);
+  await selecting;
+  online();
+  x.elapse(31);
+  online();
+  assert.deepEqual(calls, ['Y']);
+  assert.equal(x.get('pVideo'), old);
+  x.run(120);
+  assert.deepEqual(calls, ['Y','X']);
+  requests.X.resolve(direct('X'));
+  await new Promise(setImmediate);
+  const replacement = x.get('pVideo');
+  assert.notEqual(replacement, old);
+  x.run(120);
+  assert.equal(x.get('pVideo'), replacement);
+  x.state.hls.emit('error', { fatal: true, type: 'network' });
+  online();
+  x.run(120);
+  assert.deepEqual(calls, ['Y','X','X']);
+  x.closePlayer();
+});
+
+test('a pending reconnect yields to close or a new choice and survives a miss', async () => {
+  for (const action of ['close','hit','miss']) {
+    const { x, calls, requests, selecting, online } = pendingVodSwitch();
+    requests.Y.resolve(null);
+    await selecting;
+    online();
+    if (action === 'close') x.closePlayer();
+    else {
+      const change = x.switchDirect('Z');
+      x.run(120);
+      assert.deepEqual(calls, ['Y','Z']);
+      requests.Z.resolve(action === 'hit' ? direct('Z') : null);
+      await change;
+    }
+    x.run(120);
+    assert.deepEqual(calls, action === 'close' ? ['Y'] : action === 'hit' ? ['Y','Z'] : ['Y','Z','X']);
+    if (action === 'hit') assert.equal(x.state.direct.site.id,'Z');
+    if (action === 'close') assert.equal(x.get('pVideo'),undefined);
+  }
+});
+
+
+test('VOD quality counts confirmed playback once and fatal failure, never metadata or stale video', () => {
+  const x=setup(), ctx={season:1,episode:1}, v=x.mount('X');
+  v.emit('loadedmetadata'); v.emit('canplay');
+  assert.equal(x.VOD_QUALITY.snapshot(media,ctx,'X'),null);
+  Object.assign(v,{readyState:3,paused:false,videoWidth:640,videoHeight:360});
+  x.elapse(1200); v.emit('playing'); v.currentTime=0.3;v.emit('timeupdate');
+  assert.equal(x.VOD_QUALITY.snapshot(media,ctx,'X').startupMs,1200);
+  v.emit('waiting');v.emit('playing');v.currentTime=0.6;v.emit('timeupdate');
+  assert.equal(x.VOD_QUALITY.snapshot(media,ctx,'X').successes,1);
+  x.state.hls.emit('error',{fatal:true,type:'network'});
+  assert.ok(x.VOD_QUALITY.snapshot(media,ctx,'X').until>0);
+  x.mount('Y'); v.emit('playing');v.currentTime=4;v.emit('timeupdate');
+  assert.equal(x.VOD_QUALITY.snapshot(media,ctx,'X').successes,1);
+});
+test('trial labels rank below real HD even when labelled 4K or 1080P',()=>{
+  const x=setup();
+  for(const label of ['1080P预告','4K TS','4K trailer'])assert.equal(x.qualityRank(label),-1);
+  assert.ok(x.qualityRank('720P')>x.qualityRank('1080P预告'));
+});
+test('VOD ranked automatic result differs from metadata primary but explicit manual choice wins',async()=>{
+  const x=setup(), ctx={season:1,episode:1};
+  x.mac.resolve=async()=>({primary:direct('X'),all:[direct('X'),direct('Y')]});
+  x.VOD_QUALITY.confirmed(media,ctx,'Y',1000);
+  await x.startDirect(media,ctx,[]);
+  assert.equal(x.state.direct.site.id,'Y');
+  await x.switchDirect('X');
+  assert.equal(x.state.direct.site.id,'X');
+  assert.equal(x.VOD_QUALITY.preferred(media,ctx),'X');
+});
+
+
+test('online-only movie survives close and new app context with confirmed seconds; stale events cannot restore closed player', () => {
+  const disk=new Map();
+  const online={...media,key:'on:fixture:17'};
+  const res={...direct('X'),vodId:'17',vodName:'Demo',vodYear:'2026',total:1};
+  const prepare=(x)=>{
+    x.sb.LiteFlixLibrary.byId=()=>null;
+    x.state.m={...online};
+    x.mountDirect(x.state.m,res,{season:1,episode:1});
+    const v=x.get('pVideo');
+    Object.assign(v,{readyState:4,videoWidth:640,videoHeight:360,duration:90,
+      seekable:{length:1,start:()=>0,end:()=>90}});
+    v.emit('loadedmetadata');
+    return v;
+  };
+  const x=setup(disk), old=prepare(x);
+  old.paused=false;old.emit('playing');old.currentTime=29.216;old.emit('timeupdate');
+  old.currentTime=29.416;old.emit('timeupdate');
+  x.closePlayer();
+  old.currentTime=80;old.emit('timeupdate');old.emit('ended');
+  assert.equal(x.get('pVideo'),undefined);
+  const y=setup(disk), v=prepare(y);
+  assert.equal(v.currentTime,29.416);
+  v.emit('seeked');v.paused=false;v.emit('playing');v.currentTime=70.606;v.emit('timeupdate');
+  y.elapse(5000);v.currentTime=70.806;v.emit('timeupdate');
+  // No close event: a new VM represents loss of the old process after a periodic save.
+  const z=setup(disk), resumed=prepare(z);
+  assert.equal(resumed.currentTime,70.806);
+  resumed.emit('seeked');resumed.emit('ended');z.closePlayer();
+  const done=setup(disk);assert.equal(prepare(done).currentTime,0);
+});
+
+test('unconfirmed incompatible replacement and duration mismatch leave persisted stop intact; clearAll removes it', () => {
+  const disk=new Map(), x=setup(disk);
+  const res={...direct('X'),vodId:'17',vodName:'Demo',vodYear:'2026',total:1};
+  const id=x.sb.LiteFlixResume.variant(media,{season:1,episode:1},res);
+  const saved=x.sb.LiteFlixResume.createPersistence(x.sb.localStorage);
+  saved.put({identity:id,at:37.25,duration:90});
+  x.mountDirect(media,{...res,vodYear:'2025'},{season:1,episode:1});
+  x.closePlayer();assert.equal(saved.get(id).at,37.25);
+  const y=setup(disk);y.mountDirect(media,res,{season:1,episode:1});
+  const v=y.get('pVideo');Object.assign(v,{duration:60,seekable:{length:1,start:()=>0,end:()=>60}});
+  v.emit('loadedmetadata');assert.equal(v.currentTime,0);
+  y.closePlayer();assert.equal(saved.get(id).at,37.25);
+  vm.runInContext(read('store.js'),y.sb);y.sb.LiteFlixStore.clearAll();
+  assert.equal(saved.get(id),null);
+});
+
+
+test('clearAll invalidates the active writer so late progress cannot repopulate cleared data', () => {
+  const x=setup(),v=x.mount('X');
+  Object.assign(v,{readyState:4,videoWidth:640,videoHeight:360,paused:false});
+  v.emit('playing');v.currentTime=20;v.emit('timeupdate');
+  const store=x.sb.LiteFlixResume.createPersistence(x.sb.localStorage);
+  const id=x.sb.LiteFlixResume.variant(media,{season:1,episode:1},direct('X'));
+  assert.equal(store.get(id).at,20);
+  vm.runInContext(read('store.js'),x.sb);x.sb.LiteFlixStore.clearAll();
+  x.elapse(6000);v.currentTime=26;v.emit('timeupdate');x.closePlayer();
+  assert.equal(store.get(id),null);
+});
+
+
+for (const target of [0,3]) test(`paused rewind to ${target} then immediate close reopens at the selected position`, () => {
+  const disk=new Map(),x=setup(disk),v=x.mount('X');
+  Object.assign(v,{readyState:4,videoWidth:640,videoHeight:360,paused:false});
+  v.emit('playing');v.currentTime=20.2;v.emit('timeupdate');v.paused=true;v.emit('pause');
+  v.seeking=true;v.currentTime=target;v.emit('seeking');v.seeking=false;v.emit('seeked');x.closePlayer();
+  const y=setup(disk),reopened=y.mount('X');
+  Object.assign(reopened,{duration:90,seekable:{length:1,start:()=>0,end:()=>90}});
+  reopened.emit('loadedmetadata');assert.equal(reopened.currentTime,target);
 });

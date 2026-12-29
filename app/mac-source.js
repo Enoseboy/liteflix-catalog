@@ -151,8 +151,21 @@
   }
 
   // 「第01集$url#第02集$url」→ [{ n, label, url }]
+  function chineseNumber(value) {
+    if (/^\d+$/.test(value)) return Number(value);
+    const digits = {'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
+    let sum=0, digit=0;
+    for (const c of value) {
+      if (c in digits) digit=digits[c];
+      else if (c==='十'||c==='百') { sum+=(digit||1)*(c==='十'?10:100); digit=0; }
+      else return null;
+    }
+    return sum+digit;
+  }
   function splitEpisodes(raw) {
     const out = [];
+    const seen = new Set();
+    let implicit = 0;
     const parts = String(raw || '').split('#');
     for (const part of parts) {
       const at = part.indexOf('$');
@@ -162,10 +175,23 @@
       if (!/^https?:\/\//i.test(url)) continue;
       // 人生（gddyrs）的线路有一类是 https://gddyrs.cc/api/m3u8?origin=… 返回的就是 m3u8
       if (!/(\.m3u8|\/api\/m3u8)(\?|$)/i.test(url)) continue;
-      const num = /第\s*(\d+)\s*集/.exec(label);
+      if (/预告|花絮|片段|特辑|trial|trailer/i.test(label)) continue;
+      const seasonEpisode = /^S(\d{1,3})E(\d{1,4})(?:\b|[._ -])/i.exec(label + ' ');
+      const chineseEpisode = /第\s*([零〇一二两三四五六七八九十百\d]+)\s*集/.exec(label);
+      const chineseSeason = /第\s*([零〇一二两三四五六七八九十百\d]+)\s*季/.exec(label);
+      const num = seasonEpisode ? [seasonEpisode[0], seasonEpisode[2]] : chineseEpisode ? [chineseEpisode[0], chineseNumber(chineseEpisode[1])] : null
+        || /^ep(?:isode)?[\s._-]*(\d{1,4})$/i.exec(label)
+        || /^(?!480$|720$)(\d{1,3})$/.exec(label);
+      if (!num && /第.*集|^S\d+E/i.test(label)) continue;
+      const n = num ? Number(num[1]) : ++implicit;
+      const season = seasonEpisode ? Number(seasonEpisode[1]) : chineseSeason ? chineseNumber(chineseSeason[1]) : null;
+      const key = JSON.stringify([season,n,!!num]);
+      if (!Number.isInteger(n) || n < 1 || seen.has(key)) continue;
+      seen.add(key);
       out.push({
-        n: num ? Number(num[1]) : out.length + 1,
+        n,
         numberExplicit: !!num,
+        season,
         label: label || '第' + (out.length + 1) + '集',
         url
       });
@@ -347,15 +373,31 @@
     return { site, vod: best, groups, score: bestScore };
   }
 
-  // 给一集挑线路：优先同名小组，其次集数匹配，最后第一条
+  // 计数和选集共享季范围；无季号条目沿用当前季，但不与显式编号混计。
+  function seasonEpisodes(group, season) {
+    const entries = group.episodes.filter(e =>
+      (e.season == null || e.season === Number(season)) &&
+      !/预告|花絮|片段|特辑|trial|trailer/i.test(e.label));
+    return group.episodes.some(e => e.numberExplicit) ? entries.filter(e => e.numberExplicit) : entries;
+  }
+
+  // 优先正片和明确编号。缺集不能借用另一个明确编号的数组位置。
   function pickEpisode(groups, season, episode) {
-    const ordered = groups.filter((g) => !g.trial).concat(groups.filter((g) => g.trial));
-    for (const g of ordered) {
-      const eps = g.episodes;
-      const hit = eps.find((e) => e.n === episode) || eps[episode - 1];
-      if (hit) return { group: g, episode: hit, total: eps.length };
+    let best = null;
+    let rank = Infinity;
+    for (const g of groups) {
+      const entries = seasonEpisodes(g, season);
+      for (const e of entries) {
+        if (e.n !== Number(episode)) continue;
+        const trial = g.trial || /预告|花絮|片段|特辑|trial|trailer/i.test(e.label);
+        if (trial) continue;
+        const priority = e.numberExplicit ? 0 : 1;
+        if (priority >= rank) continue;
+        rank = priority;
+        best = { group: trial && !g.trial ? {...g, trial: true} : g, episode: e, total: entries.reduce((max, entry) => Math.max(max, entry.n || 0), 0) };
+      }
     }
-    return null;
+    return best;
   }
 
   // 主入口：并发问四家，谁先给出可用结果就用谁；其它家的结果留在缓存里备用
@@ -450,16 +492,19 @@
     if (!picked) return null;
     const name = String(vod.vod_name || '').trim();
     if (!name) return null;
-    // 集数取「实际条目数」和「最大集号」里的大者：有的站做剧集列表时会跳号
-    const maxN = picked.group.episodes.reduce((mx, e) => Math.max(mx, e.n || 0), 0);
-    const total = Math.max(picked.total, maxN);
+    // 首季展示与实际选集保持一致，最大显式集号保留缺集入口。
+    const total = picked.total;
+    const category = String(vod.type_name || vod.vod_class || '');
+    const type = /电影|movie|film/i.test(category) ? 'movie'
+      : /剧|动漫|动画|综艺|电视|series|tv/i.test(category) ? 'tv'
+      : total > 1 || picked.episode.season != null ? 'tv' : 'movie';
     return {
       site: { id: site.id, name: site.name, api: site.api },
       vodId: String(vod.vod_id || ''),
       key: 'on:' + site.id + ':' + (String(vod.vod_id || '') || norm(name)),
       name,
       year: String(vod.vod_year || '').trim(),
-      type: total > 1 ? 'tv' : 'movie',
+      type,
       pic: /^https?:\/\//i.test(String(vod.vod_pic || '')) ? String(vod.vod_pic) : '',
       remark: String(vod.vod_remarks || ''),
       groups,

@@ -5,11 +5,11 @@ const {create}=require('../app/playback-recovery.js');
 const line=(key,kind='direct')=>({key,kind});
 const A=line('A'), B=line('B'), C=line('C'), D=line('D'), W=line('W','web'), X=line('X','web');
 const L=line('L','live'), M=line('M','live');
-function harness(mode='vod'){
+function harness(mode='vod',options={}){
   let now=0, id=0, on;
   const timers=new Map(), starts=[], waits=[], metrics=[];
   const clock={now:()=>now,set(fn,delay){timers.set(++id,{at:now+delay,fn});return id;},clear(i){timers.delete(i);}};
-  const c=create({mode,clock,events:{addEventListener(k,fn){assert.equal(k,'online');on=fn;},
+  const c=create({...options,mode,clock,events:{addEventListener(k,fn){assert.equal(k,'online');on=fn;},
     removeEventListener(k,fn){assert.equal(k,'online');assert.equal(fn,on);on=null;}},
     onStart(x){starts.push(x);c.arm(x.token);},onWait:x=>waits.push(x),onMetric:x=>metrics.push(x),
     onAbandon(tok){assert.equal(c.current(tok),false);assert.equal(c.fail(tok),false);}});
@@ -69,9 +69,61 @@ test('live online accelerates current retry without resetting its remaining limi
  assert.deepEqual(h.keys(),['L','L']);h.c.fail(h.last().token);assert.equal(h.waits.at(-1).delay,5000);
  h.c.choose([L,M],M,{manual:true});h.advance(5000);assert.deepEqual(h.keys(),['L','L','M']);
 });
+test('held VOD reconnect forgets a failure and signal superseded by confirmed progress',()=>{
+  const events=new EventTarget(), starts=[], blocked=[];
+  const c=create({mode:'vod',autoFallback:false,events,onStart:x=>starts.push(x),onBlocked:x=>blocked.push(x)});
+  const token=c.choose([A,B],A);
+  c.progressed(token,{at:41});
+  c.hold();c.fail(token);events.dispatchEvent(new Event('online'));
+  c.progressed(token,{at:43});
+  c.release();
+  assert.equal(starts.length,1);
+  assert.equal(blocked.length,0);
+  c.fail(token);events.dispatchEvent(new Event('online'));
+  assert.equal(starts.length,2);
+  assert.equal(starts[1].checkpoint.at,43);
+  c.close();
+});
+
+test('a paused live retry still waits its full same-channel delay after online',()=>{
+  const h=harness('live');
+  const token=h.c.choose([L,M],L);
+  h.c.fail(token);h.c.hold();h.online();h.advance(5000);
+  h.c.release();h.advance(1999);
+  assert.deepEqual(h.keys(),['L']);
+  h.advance(1);
+  assert.deepEqual(h.keys(),['L','L']);
+  assert.equal(h.last().reason,'same-channel-retry');
+});
 test('persistent loss uses capped low-frequency retry and no automatic rotation',()=>{
  const h=harness();h.c.choose([A],A);
  for(const n of [2000,5000,10000,20000,30000,60000,60000]){
    h.c.fail(h.last().token);assert.equal(h.waits.at(-1).delay,n);h.advance(n);
  }
+});
+
+test('direct VOD fixed reconnect deadline survives duplicate signals and media disarm',()=>{
+  const h=harness('vod',{autoFallback:false,onlineDelay:120});
+  const token=h.c.choose([A],A);
+  h.c.progressed(token,{at:41});
+  h.c.fail(token);h.online();h.advance(31);h.online();h.c.disarm(token);
+  h.advance(88);assert.deepEqual(h.keys(),['A']);
+  h.advance(1);assert.deepEqual(h.keys(),['A','A']);
+  assert.equal(h.last().reason,'online');
+  assert.equal(h.last().checkpoint.at,41);
+});
+
+test('confirmed progress or explicit retry invalidates a queued reconnect callback',()=>{
+  for(const retry of [false,true]){
+    const h=harness('vod',{autoFallback:false,onlineDelay:120});
+    const token=h.c.choose([A],A);
+    h.c.progressed(token,{at:41});
+    h.c.fail(token);h.online();
+    const late=[...h.timers.values()][0].fn;
+    if(retry)h.c.retry();
+    else h.c.progressed(token,{at:42});
+    late();h.advance(120);
+    assert.deepEqual(h.keys(),retry?['A','A']:['A']);
+    if(retry)assert.equal(h.last().reason,'manual-retry');
+  }
 });

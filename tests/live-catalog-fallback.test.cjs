@@ -45,3 +45,14 @@ test('when persistence fails the loaded channel list is still usable for this se
   assert.equal((await h.api.refresh(true)).ok,true);assert.equal(h.api.list()[0].name,direct.name);
   assert.equal((await h.api.refresh(false)).cached,true);assert.equal(h.calls(),1);
 });
+
+test('duplicate records collapse but web and direct alternatives remain distinct',async()=>{
+ const h=setup(null,{channels:[direct,{...direct},{...direct,url:'https://example.test/backup.m3u8'},
+ {name:direct.name,group:direct.group,page:'https://example.test/watch'},
+ {name:direct.name,group:direct.group,page:'https://example.test/watch'}]});
+ await h.api.refresh(true);
+ const rows=h.api.list();
+ assert.equal(rows.length,3);
+ assert.equal(rows.filter(x=>x.type==='hls').length,2);
+ assert.equal(rows.filter(x=>x.type==='page').length,1);
+});
