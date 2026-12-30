@@ -353,24 +353,46 @@
   // 在一家站点里按片名找最合适的一条
   async function findOnSite(site, media, timeout, opts) {
     if (site && site.kind === 'gddyrs') return findGddyrs(site, media, timeout);
-    const body = await getJSON(site, { ac: 'detail', wd: media.name }, timeout);
-    let best = null;
-    let bestScore = -1;
-    for (const vod of body.list) {
-      const s = score(vod, media);
-      if (s > bestScore) { bestScore = s; best = vod; }
+    const deadline = now() + (timeout || TIMEOUT);
+    const remaining = () => Math.max(0, deadline - now());
+    const query = (params) => {
+      const ms = remaining();
+      if (!ms) throw new Error('timeout');
+      return getJSON(site, params, ms);
+    };
+    // 在线搜索条目的 key 带着原站 vod_id；同站解析应先取这条，
+    // 否则重搜同名影片可能选到另一版本或无播放字段的条目。
+    const onlineKey = /^on:([^:]+):(.+)$/.exec(String(media.key || ''));
+    if (onlineKey && onlineKey[1] === site.id && /^[a-z0-9._-]+$/i.test(onlineKey[2])) {
+      try {
+        const detail = await query({ ac: 'detail', ids: onlineKey[2] });
+        const exact = detail.list.find((vod) => String(vod.vod_id) === onlineKey[2]);
+        if (exact && norm(exact.vod_name) === norm(media.name)
+            && (!media.year || !exact.vod_year || Number(exact.vod_year) === Number(media.year))) {
+          const groups = playGroups(exact);
+          if (groups.length) return { site, vod: exact, groups, score: score(exact, media) };
+        }
+      } catch (e) { /* 条目已下架或详情不可用，继续按名称搜索 */ }
     }
-    if (!best || bestScore < 30) return null;
-    // 有些站点搜索接口不给 play_url，需要按 id 再取一次
-    if (!playGroups(best).length && best.vod_id) {
-      const again = await getJSON(site, { ac: 'detail', ids: String(best.vod_id) });
-      for (const vod of again.list) {
-        if (String(vod.vod_id) === String(best.vod_id)) { best = vod; break; }
+    if (!remaining()) return null;
+    const body = await query({ ac: 'detail', wd: media.name });
+    const ranked = body.list.map((vod) => ({ vod, s: score(vod, media) }))
+      .filter((row) => row.s >= 30).sort((a, b) => b.s - a.s).slice(0, 5);
+    for (const row of ranked) {
+      if (!remaining()) return null;
+      let vod = row.vod;
+      let groups = playGroups(vod);
+      // 有些站点搜索接口不给 play_url，需要按 id 再取一次。
+      if (!groups.length && vod.vod_id) {
+        try {
+          const again = await query({ ac: 'detail', ids: String(vod.vod_id) });
+          vod = again.list.find((item) => String(item.vod_id) === String(vod.vod_id)) || vod;
+          groups = playGroups(vod);
+        } catch (e) { /* 继续检查下一个候选 */ }
       }
+      if (groups.length) return { site, vod, groups, score: row.s };
     }
-    const groups = playGroups(best);
-    if (!groups.length) return null;
-    return { site, vod: best, groups, score: bestScore };
+    return null;
   }
 
   // 计数和选集共享季范围；无季号条目沿用当前季，但不与显式编号混计。
