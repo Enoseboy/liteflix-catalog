@@ -1,3 +1,9 @@
+## 2026-12-30 | v1.23 源匹配修正与独立真机候选
+
+- `app/mac-source.js`：在线同站条目先按原站 vod_id 取详情，并核对片名和年份；名称回退在单站时限内最多补取前五条，跳过没有播放组的候选。没有修改 `sources.json`、`live.json` 或正式签名配置。
+- 新增 `tests/source-match-v123.test.cjs` 六项与 `tests/vod-buffer-start.test.cjs` 三项。正式配置副本 `node --test tests/*.test.cjs` 208/208 通过；脱敏 dev 副本的历史五项 `.invalid` 断言仍失败。
+- 隔离包 `app.liteflix.mobile.standalone` 2.8.1-standalone / 20812 安装在 8f771bdd；金鹰同站 ID 解析成功，公开合成静音 HLS 6 秒播完、144 帧、0 丢帧。第三方源缓冲或长期吞吐未由本修正证明改善。详见 `evidence/v1.23`。
+
 ## 2026-12-21 | 2.7.8 真机验代理 + live 121→131（kaiduan11 → kaiduan12）
 
 - 代理（2.7.8）真机：页面 `fetch('/__proxy?u=…')` 取 http m3u8 → 200 且 m3u8 内地址已改写为 `https://appassets.androidplatform.net/__proxy?u=…`；经代理取分片 5.2MB TS（首字节 0x47，mime video/mp2t）。https 上游直接走（不经代理）。
@@ -615,3 +621,4 @@
 - 版本：2.0.0
 - 做了什么：放弃抓网飞猫，改默认直连苹果CMS 采集站（非凡/百度/豪华/光速）+ 自建 hls.js 播放器 + 真分片下载 + 离线播放；转屏加 `configChanges` 根治回首页
 - 验证：出声、真下载（104MB/121 分片）、飞行模式离线播放
+
