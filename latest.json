@@ -1,7 +1,7 @@
 {
-  "version": "2.7.8",
-  "size": 509536,
-  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.8.apk",
-  "notes": "fix(android): use raw sockets for http upstream of in-app proxy",
-  "updated": "2026-12-21"
+  "version": "2.7.10",
+  "size": 513699,
+  "url": "https://raw.githubusercontent.com/Enoseboy/liteflix-catalog/main/apk/LiteFlix-2.7.10.apk",
+  "notes": "fix: retain exact online source identity and bound fallback matching",
+  "updated": "2026-12-30"
 }

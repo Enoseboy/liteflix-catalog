@@ -20,13 +20,20 @@
     return Number.isFinite(duration)&&Number.isFinite(at)?
       Math.min(target,Math.max(0,Math.round((duration-at)*1000)/1000)):target;
   }
+  function vodBufferReady(ahead,goal,duration,at){
+    if(!(goal>0)||!Number.isFinite(ahead))return false;
+    if(ahead>=goal)return true;
+    // MediaSource may end a finite last fragment a few microseconds short of duration.
+    const remaining=duration-at;
+    return Number.isFinite(remaining)&&remaining>0&&remaining<=goal+0.01&&ahead+0.01>=goal;
+  }
   function vodHeldBuffer(ranges,duration,at,readyState){
     const ahead=bufferAhead(ranges,at);
     const goal=vodBufferGoal(3000,duration,at);
-    return {seconds:ahead.toFixed(1),ready:readyState>=2&&goal>0&&ahead>=goal};
+    return {seconds:ahead.toFixed(1),ready:readyState>=2&&vodBufferReady(ahead,goal,duration,at)};
   }
   function create({mode,events,onStart,onAbandon=()=>{},onWait=()=>{},onMetric=()=>{},
-    autoFallback=true,onBlocked=()=>{},
+    autoFallback=true,onlineDelay=0,onBlocked=()=>{},
     clock={now:Date.now,set:(...a)=>setTimeout(...a),clear:(id)=>clearTimeout(id)}}) {
     if (mode!=='vod'&&mode!=='live') throw new TypeError('mode');
     let active=true, listening=false, timer=null, attempt=null, serial=0, wait=null;
@@ -60,7 +67,7 @@
       if(held||!current(token)||attempt.armed||attempt.advanced||attempt.webLoaded)return false;
       attempt.armed=true;after(startup[attempt.line.kind],()=>fail(token,'startup-timeout'));return true;
     }
-    function disarm(token){if(current(token)){cancel();attempt.armed=false;}}
+    function disarm(token){if(current(token)){if(!wait?.reconnecting)cancel();attempt.armed=false;}}
     function again(why){
       if(!active||!preferred)return;
       tried=new Set();switches=0;retries=0;
@@ -102,7 +109,11 @@
     function progressed(token,checkpoint){
       if(!current(token)||attempt.line.kind==='web')return false;
       if(attempt.line.kind==='direct'&&checkpoint!=null)point=checkpoint;
-      if(wait?.kind==='blocked')wait=null;
+      if(held&&mode==='vod'&&!autoFallback){
+        heldFailure=null;
+        attempt.onlineWhileHeld=false;
+      }
+      if(wait?.kind==='blocked'){cancel();wait=null;}
       if(!attempt.advanced){
         attempt.advanced=true;cancel();
         const now=clock.now(), recoveryMs=failedAt===null?null:now-failedAt;
@@ -114,10 +125,24 @@
     function clearProgress(token){if(!current(token)||attempt.line.kind!=='direct')return false;point=null;return true;}
     function loadedWeb(token){if(!current(token)||attempt.line.kind!=='web')return false;attempt.webLoaded=true;if(wait?.kind==='blocked')wait=null;cancel();return true;}
     function online(){
-      if(held||!active)return;
+      if(!active)return;
+      if(held){
+        // Coalesce reconnects on this attempt only. Replacing or closing it discards the signal.
+        if(mode==='vod'&&!autoFallback&&attempt?.line.kind==='direct')attempt.onlineWhileHeld=true;
+        return;
+      }
       if(wait?.kind==='same-channel'&&liveCurrent)begin(liveCurrent,'online');
       else if(wait?.kind==='exhausted')again('online');
-      else if(wait?.kind==='blocked'&&attempt)begin(attempt.line,'online');
+      else if(wait?.kind==='blocked'&&attempt){
+        if(!onlineDelay||attempt.line.kind!=='direct')return begin(attempt.line,'online');
+        // Network signals can precede usable media. Bound the delay from the first signal.
+        if(wait.reconnecting)return;
+        wait.reconnecting=true;
+        const blocked=wait, {token,line}=attempt;
+        after(onlineDelay,()=>{
+          if(!held&&current(token)&&wait===blocked)begin(line,'online');
+        });
+      }
     }
     function choose(lines,choice,{manual:user=false,keepCheckpoint=false,checkpoint}={}){
       if(!active)return;
@@ -130,7 +155,14 @@
       if(!listening&&events){events.addEventListener('online',online);listening=true;}
       return begin(preferred,manual?'manual':'initial');
     }
-    function hold(){if(active&&!held){held=true;cancel();}}
+    function hold(){
+      if(!active||held)return;
+      if(wait?.reconnecting){
+        wait.reconnecting=false;
+        attempt.onlineWhileHeld=true;
+      }
+      held=true;cancel();
+    }
     function release(){
       if(!active||!held)return;
       held=false;const pending=heldFailure;heldFailure=null;
@@ -138,6 +170,10 @@
       else if(attempt?.armed&&!attempt.advanced){attempt.armed=false;arm(attempt.token);}
       else if(wait?.kind==='exhausted')after(wait.delay,()=>again('scheduled-retry'));
       else if(wait?.kind==='same-channel')after(wait.delay,()=>begin(liveCurrent,'same-channel-retry'));
+      if(attempt?.onlineWhileHeld){
+        attempt.onlineWhileHeld=false;
+        if(wait?.kind==='blocked')online();
+      }
     }
     function close(){
       if(!active)return;
@@ -147,6 +183,6 @@
     return {choose,current,arm,disarm,fail,progressed,clearProgress,loadedWeb,hold,release,close,
       retry:()=>active&&wait&&!held?(wait.kind==='blocked'&&attempt?begin(attempt.line,'manual-retry'):again('manual-retry')):undefined};
   }
-  const api={create,bufferAhead,vodBufferGoal,vodHeldBuffer};
+  const api={create,bufferAhead,vodBufferGoal,vodBufferReady,vodHeldBuffer};
   if(typeof module==='object'&&module.exports)module.exports=api;else global.LiteFlixRecovery=api;
 })(typeof window==='undefined'?globalThis:window);

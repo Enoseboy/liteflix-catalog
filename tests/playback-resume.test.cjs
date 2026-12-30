@@ -103,7 +103,7 @@ test('does not seek on metadata alone; seeks once when range exists; waits for s
   assert.equal(state.checkpoint().at, 42);
 });
 
-test('checkpoint advances only on decoded, playing, non-seeking movement', () => {
+test('checkpoint needs decoded movement before accepting an explicit completed seek', () => {
   const {video, state, results} = fake(null);
   video.media();
   video.sample(3);
@@ -121,7 +121,7 @@ test('checkpoint advances only on decoded, playing, non-seeking movement', () =>
   video.seeking = false;
   video.emit('seeked');
   video.sample(72.01);
-  assert.equal(state.checkpoint().at, 4.2);
+  assert.equal(state.checkpoint().at, 72);
   video.sample(72.3);
   assert.equal(state.checkpoint().at, 72.3);
   video.emit('ended');
@@ -193,4 +193,120 @@ test('user seek and obsolete mounted media events cannot overwrite current playb
 test('offline cache and packaged Android assets include the resume runtime', () => {
   const assets = fs.readFileSync(path.join(__dirname, '../app/android/build.ps1'), 'utf8');
   assert.match(assets, /\$webFiles = @\([^\n]*'playback-resume\.js'/);
+});
+
+test('resume corrects a narrow MSE gap once and waits for seeked before playback', () => {
+  for (const at of [9.929, 9.931, 9.932, 10, 10.026]) {
+    const { video, state, results } = fake({...checkpoint(), at});
+    video.media();
+    video.buffered = ranges([.021333, 2.021333], [10.026666, 34.021333]);
+    if (at === 10) state.checkGap();
+    else video.emit('progress');
+    assert.deepEqual(video.seeks, [at, 10.026666 + .03]);
+    video.buffered = ranges([10.1, 34]);
+    state.checkGap();
+    assert.equal(video.seeks.length, 2);
+    assert.equal(state.allowsPlay(), false);
+    video.seeking = false;
+    video.emit('seeked');
+    assert.deepEqual(results, ['resumed']);
+    assert.equal(state.allowsPlay(), true);
+  }
+});
+
+test('resume never bridges a wide gap or overrides a user seek, closed or stale session', () => {
+  for (const mode of ['wide', 'inside', 'user', 'closed', 'stale', 'expired', 'short']) {
+    const at = mode === 'inside' ? 10.739 : 9.931;
+    const f = fake({...checkpoint(), at});
+    f.video.media();
+    f.video.buffered = ranges([mode === 'wide' ? 10.11 : 10.026666, mode === 'short' ? 10.04 : 34]);
+    if (mode === 'user') { f.video.at = 9.89; f.video.emit('seeking'); }
+    if (mode === 'closed') f.state.dispose();
+    if (mode === 'stale') f.endOwner();
+    if (mode === 'expired') f.expire();
+    f.video.emit('progress');
+    f.state.checkGap();
+    assert.deepEqual(f.video.seeks, [at], mode);
+  }
+});
+
+
+test('persistent checkpoints survive fresh stores, isolate seasons and reject recycled URLs', () => {
+  const data = new Map();
+  const storage = {getItem:k=>data.get(k), setItem:(k,v)=>data.set(k,v), removeItem:k=>data.delete(k)};
+  const store = R.createPersistence(storage);
+  store.put(checkpoint());
+  assert.equal(R.createPersistence(storage).get(a).at, 42);
+  assert.equal(store.get(b).at, 42);
+  for (const patch of [{asset:'new-film'}, {title:'other'}, {year:'2025'}, {scope:'other-season'}, {edition:'extended'}]) {
+    assert.equal(store.get({...a,...patch}), null);
+  }
+  const other = {...a, edition:'extended'};
+  store.put({...checkpoint(other),at:12});
+  assert.equal(store.get(a).at,42);
+  store.remove(other);
+  assert.equal(store.get(a).at,42);
+  store.put({...checkpoint(),at:.2});
+  assert.equal(store.get(a),null); // a rewind to the beginning must not wait seven seconds for an impossible seek
+  store.clear();
+  assert.equal(R.createPersistence(storage).get(a),null);
+});
+
+test('persistence bounds rows and tolerates malformed data and unavailable storage', () => {
+  let raw = '{broken';
+  const storage={getItem:()=>raw,setItem:(_k,v)=>{raw=v;}};
+  const store=R.createPersistence(storage);
+  assert.equal(store.get(a),null);
+  raw=JSON.stringify([null,{}, {identity:a,at:'42',duration:100}]);
+  assert.equal(store.get(a),null);
+  store.put({...checkpoint(),at:Infinity});
+  for(let i=0;i<205;i++) store.put(checkpoint({...a,scope:String(i)}));
+  assert.equal(JSON.parse(raw).length,200);
+  const unavailable=R.createPersistence({getItem(){throw Error('blocked');},setItem(){throw Error('quota');}});
+  assert.doesNotThrow(()=>{unavailable.put(checkpoint());unavailable.clear();});
+  assert.equal(unavailable.get(a),null);
+});
+
+test('only confirmed progress persists, throttled to five seconds with pause/close flush and rewind', () => {
+  const video = new Video(), saved=[];
+  let now=0, current=true;
+  const session=R.bind(video,a,null,{
+    current:()=>current,onSettled:()=>{},onConfirmed:()=>{},now:()=>now,
+    onCheckpoint:p=>saved.push(p),onClear:()=>saved.push('clear')
+  });
+  video.media(); video.at=10; session.flush();
+  assert.equal(saved.length,0);
+  video.paused=false; video.emit('playing'); video.sample(10.2);
+  assert.equal(saved.at(-1).at,10.2);
+  now=4000;video.sample(14);assert.equal(saved.length,1);
+  now=5000;video.sample(15);assert.equal(saved.at(-1).at,15);
+  video.sample(16);video.paused=true;video.emit('pause');assert.equal(saved.at(-1).at,16);
+  video.seeking=true;video.at=3;video.emit('seeking');video.seeking=false;video.emit('seeked');
+  video.paused=false;video.emit('playing');video.sample(3.2);session.flush();
+  assert.equal(saved.at(-1).at,3.2);
+  current=false;video.sample(55);session.flush();assert.equal(saved.at(-1).at,3.2);
+  current=true;video.emit('ended');session.flush();assert.equal(saved.at(-1),'clear');
+  session.dispose();video.sample(70);assert.equal(saved.at(-1),'clear');
+});
+
+
+for (const target of [0, 3]) test(`paused user seek to ${target} persists before close without another playing event`, () => {
+  const video = new Video(), saved=[];
+  const session=R.bind(video,a,null,{current:()=>true,onSettled:()=>{},onConfirmed:()=>{},onCheckpoint:p=>saved.push(p)});
+  video.media();video.paused=false;video.emit('playing');video.sample(20.2);
+  video.paused=true;video.emit('pause');
+  video.currentTime=target;video.emit('seeking');video.seeking=false;video.emit('seeked');
+  session.flush();session.dispose();
+  assert.equal(saved.at(-1).at,target);
+});
+
+test('automatic restoration and user seeks on unconfirmed replacements cannot persist new progress', () => {
+  for (const incoming of [null,checkpoint()]) {
+    const video=new Video(),saved=[];
+    const session=R.bind(video,b,incoming,{current:()=>true,onSettled:()=>{},onConfirmed:()=>{},
+      onCheckpoint:p=>saved.push(p),setTimer:()=>1,clearTimer:()=>{}});
+    video.media();video.emit('seeking');video.seeking=false;video.emit('seeked');
+    video.currentTime=3;video.emit('seeking');video.seeking=false;video.emit('seeked');
+    session.flush();session.dispose();assert.equal(saved.length,0);
+  }
 });

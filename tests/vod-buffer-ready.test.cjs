@@ -9,3 +9,10 @@ test('held buffer only marks ready for contiguous playback and caps the goal nea
  assert.deepEqual(R.vodHeldBuffer(range(7,18),41,4,4),{seconds:'0.0',ready:false});
  assert.equal(R.vodHeldBuffer(range(3,40),60,4,1).ready,false);
 });
+test('a fully buffered short VOD starts despite sub-millisecond end rounding',()=>{
+ assert.equal(R.vodBufferReady(5.999999,6,5.999999,0),true);
+ assert.equal(R.vodHeldBuffer(range(0,5.999999),5.999999,0,4).ready,true);
+ assert.equal(R.vodBufferReady(2,6,5.999999,0),false);
+ assert.equal(R.vodBufferReady(5.94,6,5.999999,0),false);
+ assert.equal(R.vodBufferReady(5.999999,6,3600,0),false);
+});

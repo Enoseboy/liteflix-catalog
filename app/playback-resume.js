@@ -1,4 +1,4 @@
-/* A bounded, in-memory checkpoint for direct VOD line changes; never a watch-history store. */
+/* Verified VOD checkpoints: bounded local persistence plus safe line-change seeking. */
 (function (global) {
   'use strict';
   const WAIT_MS = 7000;
@@ -62,6 +62,40 @@
     return {kind: 'wait'};
   }
 
+  const STORAGE_KEY = 'liteflix-resume-v1';
+  let storageGeneration = 0;
+  // Keep incompatible editions separately; a failed replacement must not erase a good stop.
+  function createPersistence(storage, now = () => Date.now()) {
+    function valid(p) {
+      return p && p.identity && typeof p.identity.scope === 'string' &&
+        typeof p.identity.path === 'string' && p.identity.path &&
+        finiteVod(p.duration) && Number.isFinite(p.at) && p.at >= 0 && p.at < p.duration - 1;
+    }
+    function same(from, to) {
+      if (!compatible(from, to)) return false;
+      // Across process lifetimes even a provider may recycle a URL for another film.
+      return ['title', 'year', 'asset'].every(k => from[k] === to[k] ||
+        (k === 'asset' && from.site !== to.site));
+    }
+    function read() {
+      try {
+        const data = JSON.parse(storage.getItem(STORAGE_KEY) || '[]');
+        return Array.isArray(data) ? data.filter(valid).slice(0, 200) : [];
+      } catch { return []; }
+    }
+    function write(rows) { try { storage.setItem(STORAGE_KEY, JSON.stringify(rows)); } catch {} }
+    return {
+      generation() { return storageGeneration; },
+      get(identity) { const point = read().find(p => same(p.identity, identity)); return point?.at >= 1.5 ? point : null; },
+      put(point) {
+        if (!valid(point)) return;
+        write([{...point, savedAt: now()}, ...read().filter(p => !same(p.identity, point.identity))].slice(0, 200));
+      },
+      remove(identity) { write(read().filter(p => !same(p.identity, identity))); },
+      clear() { storageGeneration++; try { storage.removeItem(STORAGE_KEY); } catch {} }
+    };
+  }
+
   function bind(video, identity, incoming, options) {
     const { current, onSettled, onConfirmed, onInterrupted, onClear } = options;
     const defer = options.setTimer || setTimeout;
@@ -69,6 +103,26 @@
     let original = compatible(incoming?.identity, identity) ? incoming : null;
     let phase = original ? 'pending' : 'ready';
     let attempted = null;
+    let adjusted = false;
+    // MSE seekable can span holes. Only correct our own still-pending seek once,
+    // by at most 200 ms including a 30 ms margin inside the next buffered range.
+    function checkGap() {
+      if (!valid() || phase !== 'seeking' || adjusted || !video.seeking ||
+          Math.abs(video.currentTime - attempted) > .005) return;
+      const ranges = video.buffered;
+      for (let i = 0; ranges && i < ranges.length; i++) {
+        if (ranges.end(i) <= attempted) continue;
+        const start = ranges.start(i);
+        const next = start + .03;
+        if (start <= attempted || next - attempted > .2 || next >= ranges.end(i) ||
+            targetFor({...original, at: next}, video.duration, video.seekable).kind !== 'seek') return;
+        adjusted = true;
+        const previous = attempted;
+        attempted = next;
+        try { video.currentTime = next; } catch { attempted = previous; }
+        return;
+      }
+    }
     let dead = false;
     let verified = null;
     let played = false;
@@ -76,6 +130,15 @@
     let timer = null;
     let announced = false;
     let isLive = false;
+    let lastSavedAt = -Infinity;
+    let savedPoint = null;
+    let userSeek = false;
+    function flush() {
+      if (!valid() || isLive || video.seeking || !verified || verified === savedPoint) return;
+      options.onCheckpoint?.(verified);
+      savedPoint = verified;
+      lastSavedAt = (options.now || Date.now)();
+    }
     function valid() { return !dead && current(); }
     function done(reason) {
       if (timer !== null) cancel(timer);
@@ -109,6 +172,7 @@
       if (!isLive && finiteVod(video.duration)) {
         verified = { at: pos, duration: video.duration, identity };
         original = null;
+        if ((options.now || Date.now)() - lastSavedAt >= 5000) flush();
       }
       if (!announced) { announced = true; onConfirmed(); }
     }
@@ -120,16 +184,20 @@
         sample = video.currentTime;
       }
       if (type === 'pause' || type === 'waiting' || type === 'error' || type === 'ended') {
+        if (type !== 'ended') flush();
         if (announced || type === 'error' || type === 'ended') onInterrupted?.(type);
         announced = played = false;
         sample = null;
         if (type === 'ended') {
           verified = original = null;
-          onClear?.();
+          onClear?.('ended');
         }
         return;
       }
       if (e.type === 'seeking') {
+        // Only an already verified current line can persist an explicit seek.
+        // Our automatic restore runs in phase=seeking and must never grant this permission.
+        userSeek = phase === 'ready' && !!verified && !isLive;
         if (announced) onInterrupted?.('seeking');
         announced = false;
         sample = null;
@@ -144,8 +212,18 @@
         else done('manual');
         return;
       }
-      if (e.type === 'seeked') sample = video.currentTime;
+      if (e.type === 'seeked') {
+        sample = video.currentTime;
+        if (userSeek && !video.seeking && finiteVod(video.duration) &&
+            Number.isFinite(sample) && sample >= 0 && sample < video.duration - 1) {
+          verified = { at: sample, duration: video.duration, identity };
+          original = null;
+          flush();
+        }
+        userSeek = false;
+      }
       if (phase === 'pending') inspect();
+      if (type === 'progress') checkGap();
       if (e.type === 'timeupdate') confirm();
     }
     EVENTS.forEach((name) => video.addEventListener(name, event));
@@ -154,13 +232,15 @@
     }
     return {
       initial: original ? 'pending' : incoming ? 'identity' : 'fresh',
+      checkGap,
+      flush,
       allowsPlay: () => valid() && phase === 'ready',
       checkpoint: () => valid() && !isLive ? verified || original : null,
       onLive: () => {
         if (!valid()) return;
         isLive = true;
         verified = original = null;
-        onClear?.();
+        onClear?.('live');
         if (phase !== 'ready') done('live');
       },
       dispose: () => {
@@ -170,7 +250,7 @@
       }
     };
   }
-  const api = { scope, variant, compatible, targetFor, bind, WAIT_MS };
+  const api = { scope, variant, compatible, targetFor, bind, createPersistence, STORAGE_KEY, WAIT_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.LiteFlixResume = api;
 })(typeof window === 'undefined' ? globalThis : window);

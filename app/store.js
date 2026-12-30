@@ -89,7 +89,7 @@
     markSeen() { const s = load(); s.seen = true; save(); },
 
     // 清掉本机数据（收藏/历史/缓存/求片），不碰设置和片库
-    clearAll() { state = blank(); save(); }
+    clearAll() { state = blank(); save(); global.LiteFlixResume?.createPersistence(global.localStorage).clear(); }
   };
 
   global.LiteFlixStore = api;
