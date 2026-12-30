@@ -55,9 +55,10 @@ def grade_catalog(ev):
 def parse_manifest(ev):
     if not isinstance(ev, dict):
         return grade("pending", "no_manifest_evidence"), "", []
-    st = status_of(ev)
-    if st != 200:
-        return grade("fail", "manifest_timeout" if ev.get("timeout") is True else "manifest_http"), "", []
+    if ev.get("timeout") is True:
+        return grade("fail", "manifest_timeout"), "", []
+    if status_of(ev) != 200:
+        return grade("fail", "manifest_http"), "", []
     body = ev.get("text")
     if not isinstance(body, str) or len(body) > MAX_MANIFEST:
         return grade("fail", "manifest_missing_or_truncated"), "", []
@@ -129,7 +130,7 @@ def grade_delivery(ev):
         variant = ev.get("variant")
         if not isinstance(variant, dict):
             return grade("pending", "no_variant_evidence")
-        if variant.get("uri") not in {uri for uri, _ in links}:
+        if not isinstance(variant.get("uri"), str) or variant["uri"] not in {uri for uri, _ in links}:
             return grade("fail", "variant_not_listed")
         outcome, kind, links = parse_manifest(variant)
         if not passed(outcome):
@@ -165,8 +166,10 @@ def grade_client(ev):
         return grade("pending", "incomplete_playback_observation")
     if ev.get("network") != "target_wifi":
         return grade("pending", "target_network_not_observed")
-    if ev.get("seek_ok") is not True or ev.get("resume_ok") is not True:
+    if ev.get("seek_ok") is False or ev.get("resume_ok") is False:
         return grade("fail", "seek_or_resume_not_passed")
+    if ev.get("seek_ok") is not True or ev.get("resume_ok") is not True:
+        return grade("pending", "incomplete_playback_observation")
     if (ev["frames_presented"] < 2 or ev["observed_height"] < 1080 or
             ev["media_seconds_advanced"] < 900):
         return grade("fail", "insufficient_video_progress_or_quality")
@@ -187,9 +190,15 @@ def assess(ev):
     cat = grade_catalog(ev.get("catalog"))
     delivery = grade_delivery(ev.get("delivery"))
     client = grade_client(ev.get("client")) if kind == "authorized_local" else grade("pending", "synthetic_cannot_verify_client")
+    catalog = ev.get("catalog")
+    title = catalog.get("sample_item_id") if isinstance(catalog, dict) else None
     for ev_key, result in (("delivery", delivery), ("client", client)):
-        section = ev.get(ev_key)
-        if passed(result) and passed(cat) and section.get("sample_item_id") != ev["catalog"]["sample_item_id"]:
+        if not passed(result):
+            continue
+        sample = ev[ev_key].get("sample_item_id")
+        if not all(isinstance(value, str) and value.strip() for value in (title, sample)):
+            result.update(grade("pending", "sample_item_id_missing"))
+        elif sample != title:
             result.update(grade("fail", "sample_item_mismatch"))
     return {"mode": "shadow_report_only", "candidate_id": ev["candidate_id"], "evidence_kind": kind,
             "catalog": cat, "delivery": delivery, "client": client}

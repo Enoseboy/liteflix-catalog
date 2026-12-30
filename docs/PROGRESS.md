@@ -1,3 +1,8 @@
+## 2026-12-30 | PR #6 离线片源验证修订 v1.1
+
+- `tools/source_verification_shadow.py` 在目录失败时仍核对样本 ID，缺少可核对的 ID 时保留未验证状态。清单超时优先于 HTTP 200，异常变体 URI 只判交付失败，拖动和恢复观察缺失与明确失败分开处理。
+- `tests/test_source_verification_shadow.py` 新增 5 项回归。离线验证通过 Python 23/23（含专项 16 项）、Node 126/126。未做真机或网络验收，应用版本未变。
+
 ## 2026-12-21 | 2.7.8 真机验代理 + live 121→131（kaiduan11 → kaiduan12）
 
 - 代理（2.7.8）真机：页面 `fetch('/__proxy?u=…')` 取 http m3u8 → 200 且 m3u8 内地址已改写为 `https://appassets.androidplatform.net/__proxy?u=…`；经代理取分片 5.2MB TS（首字节 0x47，mime video/mp2t）。https 上游直接走（不经代理）。
