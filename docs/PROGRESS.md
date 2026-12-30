@@ -1,3 +1,10 @@
+## 2026-12-30 | PR #32 离线片源验证修订 v1.2（跟进 #6）
+
+- `tools/source_verification_shadow.py` 在目录失败时仍核对样本 ID，缺少可核对的 ID 时保留未验证状态。清单超时优先于 HTTP 200，异常变体 URI 只判交付失败，拖动和恢复观察缺失与明确失败分开处理。
+- `tests/test_source_verification_shadow.py` 新增 5 项回归。同步主分支前（5d180e7）Python 23/23、Node 126/126。
+- 同步 main（0814fa3）后，在 955ad93 重新执行全量离线回归。Python 3.14.3 运行 `python -B -m unittest discover -s tests -p '*test*.py'` 通过 23/23（含专项 16 项），Node 25.9.0 运行 `node --test tests/*.test.cjs` 通过 208/208，无跳过。
+- 另测 `tools/qa/curated-progressive`。Python 预检 15/15、Node 状态测试 3/3、JDK 21 协议检查 33/33、路由集成断言 22/22。使用测试替身模拟上游，未做真机或外网验收。应用版本未变。
+
 ## 2026-12-30 | v1.23 源匹配修正与独立真机候选
 
 - `app/mac-source.js`：在线同站条目先按原站 vod_id 取详情，并核对片名和年份；名称回退在单站时限内最多补取前五条，跳过没有播放组的候选。没有修改 `sources.json`、`live.json` 或正式签名配置。

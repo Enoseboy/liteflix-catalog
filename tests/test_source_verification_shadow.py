@@ -123,6 +123,61 @@ class ShadowVerification(unittest.TestCase):
         for stage in ("delivery", "client"):
             self.assert_reason(data, stage, "sample_item_mismatch")
 
+    def test_failed_catalog_still_binds_sample_ids(self):
+        data = fixture("authorized_local")
+        data["catalog"]["pages"][1] = ["t1"]
+        self.assertEqual(assess(data)["catalog"]["status"], "fail")
+        for stage, title in (("delivery", "t2"), ("client", "t3")):
+            self.assertEqual(assess(data)[stage]["status"], "pass")
+            data[stage]["sample_item_id"] = title
+            self.assert_reason(data, stage, "sample_item_mismatch")
+
+    def test_unavailable_sample_ids_are_pending(self):
+        data = fixture("authorized_local")
+        for stage in ("delivery", "client"):
+            del data[stage]["sample_item_id"]
+            self.assertEqual(assess(data)[stage]["status"], "pending")
+        for title in (None, " ", []):
+            data = fixture("authorized_local")
+            data["catalog"]["sample_item_id"] = title
+            for stage in ("delivery", "client"):
+                self.assertEqual(assess(data)[stage]["status"], "pending")
+        del data["catalog"]
+        self.assertEqual(assess(data)["delivery"]["status"], "pending")
+
+    def test_timeout_overrides_http_success(self):
+        data = fixture()
+        delivery = data["delivery"]
+        delivery["manifest"]["timeout"] = True
+        self.assert_reason(data, "delivery", "manifest_timeout")
+        delivery["variant"] = dict(delivery["manifest"], uri="hd.m3u8")
+        delivery["manifest"] = {"http_status": 200, "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhd.m3u8"}
+        self.assert_reason(data, "delivery", "manifest_timeout")
+        delivery["variant"]["timeout"] = False
+        delivery["manifest"]["timeout"] = True
+        self.assert_reason(data, "delivery", "manifest_timeout")
+
+    def test_missing_observation_is_not_explicit_failure(self):
+        for field in ("seek_ok", "resume_ok"):
+            data = fixture("authorized_local")
+            del data["client"][field]
+            self.assertEqual(assess(data)["client"]["status"], "pending")
+            for value in (None, 0, "false"):
+                data["client"][field] = value
+                self.assertEqual(assess(data)["client"]["status"], "pending")
+            data["client"][field] = False
+            self.assertEqual(assess(data)["client"]["status"], "fail")
+
+    def test_invalid_variant_uri_preserves_other_results(self):
+        data = fixture("authorized_local")
+        data["delivery"]["manifest"]["text"] = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhd.m3u8"
+        for uri in ([], {}):
+            data["delivery"]["variant"] = {"uri": uri, "http_status": 200, "text": manifest()}
+            report = assess(data)
+            self.assertEqual(report["delivery"]["status"], "fail")
+            for stage in ("catalog", "client"):
+                self.assertEqual(report[stage]["status"], "pass")
+
     def test_cli_redacts_input_and_leaves_live_contracts_alone(self):
         data = fixture()
         token = "fake-secret-marker"
