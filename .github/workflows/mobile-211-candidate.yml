@@ -1,0 +1,82 @@
+name: Isolated mobile candidate 2.7.11
+on:
+  push:
+    branches: ['rc/mobile-2.7.11']
+    paths: ['.github/workflows/mobile-211-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 'Enoseboy/liteflix-catalog' && github.ref == 'refs/heads/rc/mobile-2.7.11'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6ca646dbf1e209d2b5d14ffc38e7c89b806ec517
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 还原签名文件
+        shell: bash
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+          KP: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KP" ]; then
+            echo "缺少 KEYSTORE_BASE64 / KEYSTORE_PASSWORD 仓库密钥"
+            exit 1
+          fi
+          mkdir -p app/android/signing
+          printf '%s' "$KS" | base64 -d > app/android/signing/liteflix.keystore
+          printf '%s' "$KP" > app/android/signing/password.txt
+
+      - name: 构建
+        shell: pwsh
+        run: ./app/android/build.ps1 -Version 2.7.11 -VersionCode 20711 -BuildTools 36.0.0 -Platform android-36 -Force
+
+      - name: Remove signing material
+        if: always()
+        shell: bash
+        run: rm -f app/android/signing/liteflix.keystore app/android/signing/password.txt
+      - name: Encrypt verified APK for local review
+        shell: bash
+        run: |
+          set -eu
+          cat > recipient.pem <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIDvDCCAiSgAwIBAgIINcOLp47nA2EwDQYJKoZIhvcNAQELBQAwHjEcMBoGA1UE
+          AxMTTW9iaWxlLTIxMS1kZWxpdmVyeTAeFw0yNjEyMzExMjQ5NTZaFw0yNzAxMTAx
+          MjU0NTZaMB4xHDAaBgNVBAMTE01vYmlsZS0yMTEtZGVsaXZlcnkwggGiMA0GCSqG
+          SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDnf0w3eim24dw33RPWSpFUmQc3CUeCjMm7
+          F3j+QsaGwNWnxOoNdU191VTM/3zEhH/rVD96GNDcXmrB4WEN5wFVF1jJSDQ6S2Qb
+          qttChBfzGUHLzMLgndzZMfG40xlb790RoAxojdN7k76dhTypdjBBiFqE808CPsZg
+          WV5/gqV65KmVwRbTyhu4c6j+RaMAXHSZxZQia0lquDA1yX2q+KaUQCkJ3Ge1Irhs
+          PQT8yCX/n4wo8kp9tvsTgbccBQyzrLWn8gPp9ocxn7ufAYmEyZTmLYVczUGXvOvu
+          NXCBM2A594hykLyqF3DAGlRGwRfAgQxMxTWtuudHEHYvGSe0QPIgbXLlDSK7aGGP
+          c/jF/iJdW6iQowceJmywfLv3ZZR+HlCc2eVCKP3aHs7t7YZJwDqOfiQ/4D7xDYj8
+          3PuIo07uUTNgGPqxLhQTAf3txUwELNSsvZAdRgQyTwPQBZblHl4H13wO+P4JuMZR
+          UWW6FFZ68gBTVN1CTWkdg4tlVYZHpZ0CAwEAATANBgkqhkiG9w0BAQsFAAOCAYEA
+          C7Y6O8BQngeB1uxyLFqYwxVRnYnWcKSwsCYpYhNt8IfIr4Le6z3f50yB4MZUEkwz
+          n0WBRYt2Zs7Kp06LgW3zMPjhwifWbaj42oP07EAOaS35A8qTI043TsK3woEOGyok
+          3/Tx/0m/BvwNliSmdrq/q7WwUbS05nboyUfLww22VQtdQbdkm69q3YJBITu+KN7n
+          FMAvYvxOKMh6P0X0bmQ52J9kGfv07tONXfYQ6lZM7kSja3D318saxE0dIl93XwQS
+          v73bCbMPvYizZJJoosv+tOQTg6P858lvxTYfmwV+5yd/qFYIciI/wvYVMnTAMuoR
+          qDW7oKcG3fCD/IrMa+z+HGI/rgBGP9dR5uwzeGD+JLz4XwqHT/scKrxF4SoBpPKg
+          /1F0R2QdhXc8Va2rr/cUskY7+yZ3s0uiUbzHwLwI0z/h1PKANpX61ZgyyKJZEY20
+          Yd2VUf4cBCivHfph5nyHjYV9h8g4Cb7ePkQ4avp5BttKCCtlux1gPPiKMPREsbhy
+          -----END CERTIFICATE-----
+          PEM
+          apk=app/dist/LiteFlix-Android-v2.7.11-TEST.apk
+          sha256sum "$apk"
+          openssl cms -encrypt -binary -aes256 -in "$apk" -outform DER -out candidate.cms recipient.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-211
+          path: candidate.cms
+          retention-days: 1
+          if-no-files-found: error
