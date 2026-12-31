@@ -310,3 +310,28 @@ test('automatic restoration and user seeks on unconfirmed replacements cannot pe
     session.flush();session.dispose();assert.equal(saved.length,0);
   }
 });
+for (const [duration, expected] of [[8942.083,3317.265],[9012,17.449],[8800,null]]) {
+  test('return to A with incoming duration '+duration,()=>{
+    let raw;
+    const store=R.createPersistence({getItem:()=>raw,setItem:(_,v)=>raw=v});
+    store.put({identity:a,at:3317.265,duration:9016.033});
+    const incoming={identity:b,at:17.449,duration};
+    store.put(incoming);
+    const video=new Video();
+    const session=R.bind(video,a,incoming,{current:()=>true,onSettled:()=>{},
+      localPoint:()=>store.getLocal(a),setTimer:()=>1,clearTimer:()=>{}});
+    video.media(duration===8800?9200:9016.033,ranges([0,9300]));
+    assert.deepEqual(video.seeks,expected===null?[]:[expected]);
+    session.dispose();
+  });
+}
+
+test('ending a different cut keeps the original stop',()=>{
+  let raw;
+  const store=R.createPersistence({getItem:()=>raw,setItem:(_,v)=>raw=v});
+  store.put(checkpoint(a));
+  store.put({...checkpoint(b),duration:200});
+  store.remove(b,200);
+  assert.equal(store.getLocal(b),null);
+  assert.equal(store.getLocal(a).at,42);
+});

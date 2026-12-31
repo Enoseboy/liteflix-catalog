@@ -8,6 +8,7 @@ param(
   [string]$OutDir = '',
   [string]$BuildTools = '',
   [string]$Platform = '',
+  [switch]$UnsignedOnly,
   [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
@@ -73,6 +74,7 @@ if ($VersionCode -le 0) {
   $VersionCode = [int]$p[0] * 10000 + [int]$p[1] * 100 + [int]$p[2]
 }
 
+if (-not $UnsignedOnly) {
 # --- signing material: param, then env (CI), then local default ---
 if (-not $KeyStore) {
   if ($env:LITEFLIX_KEYSTORE) { $KeyStore = $env:LITEFLIX_KEYSTORE }
@@ -85,8 +87,16 @@ if (-not $PassFile) {
 if (-not (Test-Path -LiteralPath $KeyStore)) { throw "keystore missing: $KeyStore" }
 if (-not (Test-Path -LiteralPath $PassFile)) { throw "keystore password file missing: $PassFile" }
 
+}
 $work = "$root\build"
 $out = if ($OutDir) { $OutDir } else { "$project\dist" }
+foreach ($generated in @("$work\classes", "$work\dex")) {
+  if (Test-Path -LiteralPath $generated) {
+    $resolved = (Resolve-Path -LiteralPath $generated).Path
+    if ($resolved -ne $generated -or (Get-Item -LiteralPath $generated).LinkType) { throw "Unsafe build directory" }
+    Remove-Item -LiteralPath $generated -Recurse -Force
+  }
+}
 New-Item -ItemType Directory -Force -Path "$work\classes", "$work\dex", "$root\res\drawable", $out | Out-Null
 # assets is generated: wipe it so dead files from older builds never ship
 $assets = Join-Path $root 'assets'
@@ -111,12 +121,12 @@ $man = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'AndroidManifest.xml')
 $man = [regex]::Replace($man, 'android:versionCode="[^"]*"', ('android:versionCode="' + $VersionCode + '"'))
 $man = [regex]::Replace($man, 'android:versionName="[^"]*"', ('android:versionName="' + $Version + '"'))
 [IO.File]::WriteAllText($manifest, $man, (New-Object System.Text.UTF8Encoding($false)))
-$webFiles = @('index.html','icon.svg','manifest.webmanifest','sw.js','catalog-data.js','library.js','store.js','remote.js','app.js','vod-quality.js','playback-resume.js','playback-recovery.js','settings.js','source-lines.js','health.js','mac-source.js','live.js','hls.min.js','qa.html','qa.mp4')
-foreach ($f in $webFiles) { $src = Join-Path $project $f; if (Test-Path $src) { Copy-Item $src $assets -Force } else { Write-Host "skip (missing): $f" } }
+$webFiles = @('index.html','icon.svg','manifest.webmanifest','sw.js','catalog-data.js','library.js','store.js','remote.js','app.js','vod-quality.js','playback-resume.js','playback-recovery.js','settings.js','source-lines.js','health.js','mac-source.js','live.js','hls.min.js')
+foreach ($f in $webFiles) { $src = Join-Path $project $f; if (Test-Path $src) { Copy-Item $src $assets -Force } else { throw "Missing release asset: $f" } }
 & "$tools\aapt.exe" package -f -M $manifest -S "$root\res" -A $assets -I $jar -F "$work\resources.apk"
 if ($LASTEXITCODE -ne 0) { throw 'aapt failed' }
 $sources = Get-ChildItem "$root\src" -Recurse -Filter *.java | ForEach-Object FullName
-& "$JdkBin\javac.exe" -source 8 -target 8 -nowarn -cp $jar -d "$work\classes" $sources
+& "$JdkBin\javac.exe" -encoding UTF-8 -source 8 -target 8 -nowarn -cp $jar -d "$work\classes" $sources
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 $classes = Get-ChildItem "$work\classes" -Recurse -Filter *.class | ForEach-Object FullName
 & "$tools\d8.bat" --lib $jar --output "$work\dex" $classes
@@ -127,6 +137,13 @@ try { & "$tools\aapt.exe" add "$work\unsigned.apk" classes.dex } finally { Pop-L
 if ($LASTEXITCODE -ne 0) { throw 'aapt add failed' }
 & "$tools\zipalign.exe" -f 4 "$work\unsigned.apk" "$work\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw 'zipalign failed' }
+if ($UnsignedOnly) {
+  $preview = Join-Path $out "LiteFlix-$Version-UNSIGNED.apk"
+  if (Test-Path -LiteralPath $preview) { throw "Preview already exists" }
+  Copy-Item -LiteralPath "$work\aligned.apk" -Destination $preview
+  Write-Host "UNSIGNED_PREVIEW $preview"
+  return
+}
 $apk = Join-Path $out "LiteFlix-Android-v$Version-TEST.apk"
 if (Test-Path -LiteralPath $apk) {
   if ($Force) { Remove-Item -LiteralPath $apk -Force }
@@ -136,6 +153,13 @@ if (Test-Path -LiteralPath $apk) {
 if ($LASTEXITCODE -ne 0) { throw 'sign failed' }
 & "$tools\apksigner.bat" verify $apk
 if ($LASTEXITCODE -ne 0) { throw 'verify failed' }
+
+if ($env:GITHUB_ACTIONS -eq 'true' -or ([xml]$man).manifest.package -eq 'app.liteflix.mobile') {
+  $cert = & "$tools\apksigner.bat" verify --print-certs $apk
+  if ($LASTEXITCODE -ne 0 -or -not ($cert -match '^Signer #1 certificate SHA-256 digest: 1ca02f6a155fcfc4a07c6b980ad928edf8bd44cdb4dc39d67d46297610906a73$')) {
+    throw 'Unexpected release signing certificate'
+  }
+}
 
 # machine-readable summary (the release workflow reads these lines)
 $size = (Get-Item -LiteralPath $apk).Length

@@ -1677,13 +1677,14 @@
     const resumeGeneration = RESUME_STORE.generation();
     const session = RESUME.bind(v, identity, point, {
       current: () => current() && !state.directFailed,
-      onClear: reason => { if (reason === 'ended' && resumeGeneration === RESUME_STORE.generation()) RESUME_STORE.remove(identity); state.resumeCarry = null; recovery.clearProgress(token); },
+      onClear: reason => { if (reason === 'ended' && resumeGeneration === RESUME_STORE.generation()) RESUME_STORE.remove(identity,v.duration); state.resumeCarry = null; recovery.clearProgress(token); },
+      localPoint: () => resumeGeneration === RESUME_STORE.generation() ? RESUME_STORE.getLocal(identity) : null,
       onCheckpoint: checkpoint => { if (resumeGeneration === RESUME_STORE.generation()) RESUME_STORE.put(checkpoint); },
       onSettled: (reason) => {
         if (reason === 'duration' || reason === 'live' || reason === 'timeout') {
           toast('这条线路不能安全续播，从当前线路开头播放');
         }
-        if (reason==='resumed'&&point&&Number.isFinite(v.currentTime)) playbackMetric('vod-resume',{offsetSeconds:v.currentTime-point.at});
+        if (reason==='resumed'&&point&&Number.isFinite(v.currentTime)) playbackMetric('vod-resume',{offsetSeconds:v.currentTime-(session.checkpoint()?.at ?? point.at)});
         nudge();
       },
       onConfirmed: () => {
@@ -2790,7 +2791,7 @@
   // Catalogue refresh can reorder, remove or rename rows while the player / picker is open.
   let paintedLiveRows = [], paintedLiveSheet = [];
   function liveKeyOf(c) {
-    return c && JSON.stringify([c.group, c.name]);
+    return c && JSON.stringify([c.group, c.fullName || c.name]);
   }
   function locateLiveChannel(all, previous) {
     if (!previous) return -1;
@@ -2800,14 +2801,23 @@
     const match = candidates.filter(i => (all[i].url || '') === (previous.url || '') && (all[i].page || '') === (previous.page || ''));
     return match.length === 1 ? match[0] : -1;
   }
+  window.addEventListener('liteflix-cctv-direct',event=>{
+    const index=liveAll().findIndex(ch=>ch.dynamic && ch.dynamic===event.detail);
+    if(index>=0)openLive(index,'direct');
+  });
+
   function pickPaintedLive(rows, index, sheet) {
     const all = liveAll(), selected = locateLiveChannel(all, rows[index]);
     if (selected < 0) { if (sheet) renderLiveSheet(); toast('频道清单已更新，请重新选择'); return; }
-    if (sheet && all[selected].url) liveSheet(false);
+    if (sheet && (all[selected].url || all[selected].dynamic)) liveSheet(false);
     openLive(selected);
   }
   function liveAll() {
-    return (window.LiteFlixLive && window.LiteFlixLive.list()) || [];
+    const api=window.LiteFlixLive;
+    return (api?.list() || []).map(ch=>{
+      const dynamic=!ch.url && api.cctvId?.(ch);
+      return dynamic ? {...ch,dynamic} : ch;
+    });
   }
 
   // A delayed catalogue response must not throw away a focused card or reset #view scroll.
@@ -2867,8 +2877,8 @@
   }
   function liveEntryView(groupRows, requested) {
     const key = requested === 'direct' || requested === 'page' ? requested : 'all';
-    const direct = groupRows.filter(c => c.url);
-    const page = groupRows.filter(c => !c.url && c.page);
+    const direct = groupRows.filter(c => c.url || c.dynamic);
+    const page = groupRows.filter(c => !c.url && !c.dynamic && c.page);
     return { key, counts: { all: groupRows.length, direct: direct.length, page: page.length },
       rows: key === 'direct' ? direct : key === 'page' ? page : groupRows };
   }
@@ -2887,7 +2897,7 @@
       <div class="lv-entry" role="group" aria-label="直播入口类型">${[['all','全部入口'],['direct','站内线路'],['page','仅官网']].map(([k,label]) =>
         `<button type="button" data-act="lventry" data-g="${k}" aria-pressed="${entries.key === k}">${label} · ${entries.counts[k]}</button>`).join('')}</div>
       <div class="lv-grid">${entries.rows.map((c, i) => `<button class="lv-card live" data-act="live" data-i="${all.indexOf(c)}" data-channel-key="${esc(JSON.stringify([c.group,c.name]))}">
-        <b>${esc(c.name)}</b><span>${esc(c.group)} · ${c.url ? '站内线路' : '仅官网'}</span></button>`).join('') || '<div class="empty">' + empty + '</div>'}</div>`;
+        <b>${esc(c.name)}</b><span>${esc(c.group)} · ${c.dynamic ? '央视实时' : c.url ? '站内线路' : '仅官网'}</span></button>`).join('') || '<div class="empty">' + empty + '</div>'}</div>`;
   }
 
   // 直播播放器外壳：视频铺满整屏（横屏不裁切），控件是浮层，底部是换台面板
@@ -3064,7 +3074,7 @@
         const i = all.indexOf(c);
         const on = i === selected;
         return `<button class="lv-card live${on ? ' cur' : ''}" data-act="lch" data-i="${i}">
-          <b>${esc(c.name)}</b><span>${on ? liveStageLabel(state.liveStage) : esc(c.group) + (c.url ? '' : ' · 仅官网')}</span></button>`;
+          <b>${esc(c.name)}</b><span>${on ? liveStageLabel(state.liveStage) : esc(c.group) + (c.url || c.dynamic ? '' : ' · 仅官网')}</span></button>`;
       }).join('') || '<div class="empty">这个分类还没有频道</div>';
     }
   }
@@ -3105,16 +3115,72 @@
   function openLive(i) {
     const all = liveAll();
     if (!all[i]) return;
-    if (!all[i].url) { showLiveOfficialPage(all[i]); return; }
+    if (all[i].dynamic && arguments[1] !== 'direct' && window.LiteFlixNative?.playOfficialCctv) {
+      if(state.liveRecovery) closeLive();
+      window.LiteFlixNative.playOfficialCctv(all[i].dynamic);
+      return;
+    }
+    if (!all[i].url && !all[i].dynamic) { showLiveOfficialPage(all[i]); return; }
     const box = buildLiveShell();
     stopLiveRecovery();
     box.classList.add('open');
     const choices = liveRouteChoices(all, i);
+    const lastUrls=new Map();
+    const official=()=>{
+      const id=all[i].dynamic;
+      if(!id || !window.LiteFlixNative?.playOfficialCctv || state.liveRecovery!==flow)return false;
+      closeLive();
+      window.LiteFlixNative.playOfficialCctv(id);
+      return true;
+    };
     if(!choices.length)return;
     const flow=RECOVERY.create({mode:'live',events:window,onMetric:x=>playbackMetric('live',x),
       onStart:({token,line})=>{
         if(state.liveRecovery!==flow||!box.classList.contains('open'))return;
-        renderLiveChannel(line.index,line.channel);playLive(line.channel.url,flow,token);
+        renderLiveChannel(line.index,line.channel);
+        const resolver=window.LiteFlixLive?.resolveRoute;
+        if(!resolver)return playLive(line.channel.url,flow,token);
+        setLiveWaiting('正在获取直播地址…');
+        return resolver(line.channel,lastUrls.get(line.key)).then(url=>{
+          if(state.liveRecovery!==flow||!flow.current(token)||!box.classList.contains('open'))return;
+          if(!url)return official() || flow.fail(token,'fatal');
+          if(line.channel.dynamic && lastUrls.get(line.key)===url && official())return;
+          lastUrls.set(line.key,url);
+          playLive(url,flow,token,!!line.channel.dynamic);
+          if(line.channel.dynamic){
+            const video=$('#lvVideo');
+            // A moving audio clock is not proof of a decoded video stream.
+            // Require two bad frame windows or three unhealthy ones on the same player.
+            let last=null, sparse=0, unhealthy=0;
+            const schedule=()=>{state.liveFrameTimer=setTimeout(check,4000);};
+            const check=()=>{
+              if(!video||state.liveRecovery!==flow||!flow.current(token)||video!==$('#lvVideo'))return;
+              if(state.liveUserPaused||state.liveGesture||document.hidden||window.navigator?.onLine===false){
+                last=null;sparse=unhealthy=0;schedule();return;
+              }
+              const quality=video.getVideoPlaybackQuality?.();
+              const frames=Number.isFinite(quality?.totalVideoFrames)
+                ? quality.totalVideoFrames-(quality.droppedVideoFrames||0) : video.webkitDecodedFrameCount;
+              const t=video.currentTime;
+              const dt=last ? t-last.t : 0;
+              const df=last ? frames-last.frames : 0;
+              if(last && (dt<0 || df<0)){
+                sparse=unhealthy=0;
+              }else{
+                const low=dt>=0.2 && df>=0 && df<dt*8;
+                unhealthy=last && (dt<0.2 || low) ? unhealthy+1 : 0;
+                sparse=last && low ? sparse+1 : 0;
+              }
+              last={t,frames};
+              if(sparse>=2 && window.LiteFlixNative?.playOfficialCctv){
+                window.LiteFlixLive?.noteSparse?.(line.channel,url);
+              }
+              if((sparse>=2 || unhealthy>=3 || video.ended) && official())return;
+              schedule();
+            };
+            schedule();
+          }
+        });
       },
       onAbandon:destroyLive,
       onWait:({kind,delay})=>{
@@ -3133,12 +3199,13 @@
   // With no canonical ID in live.json, require the same official page, group and display name.
   function liveRouteChoices(all, index) {
     const selected = all[index], choices = [], seen = new Set();
+    if (selected?.dynamic) return [{key:'live:'+index, kind:'live', index, channel:selected}];
     if (!selected?.url) return choices;
     for (let offset = 0; offset < all.length; offset++) {
       const i = (index + offset) % all.length, channel = all[i];
       if (!channel?.url || seen.has(channel.url)) continue;
       if (offset && !(selected.page && selected.page === channel.page &&
-          selected.group === channel.group && selected.name === channel.name)) continue;
+          selected.group === channel.group && (selected.fullName || selected.name) === (channel.fullName || channel.name))) continue;
       seen.add(channel.url);
       choices.push({ key: 'live:' + i, kind: 'live', index: i, channel });
     }
@@ -3151,7 +3218,7 @@
     if (i < 0) { liveSheet(true); toast('频道已变更，请重新选择'); return -1; }
     for (let k = 1; k <= all.length; k++) {
       const j = (i + dir * k + all.length * k) % all.length;
-      if (all[j] && all[j].url) return j;
+      if (all[j] && (all[j].url || all[j].dynamic)) return j;
     }
     return -1;
   }
@@ -3230,7 +3297,7 @@
     } catch (_) { return false; }
   }
 
-  function playLive(url,flow,token){
+  function playLive(url,flow,token,preferNative=false){
     const old=$('#lvVideo');if(!old)return;
     const v=old.cloneNode(false);old.replaceWith(v);syncLivePlayButton();
     const current=()=>state.liveRecovery===flow&&flow.current(token)&&$('#lvVideo')===v;
@@ -3266,7 +3333,8 @@
       else if(event==='ended')setLiveStage('ended');
       else if(event==='error'){setLiveStage('error');flow.fail(token,'fatal');}
     });
-    if(!(window.Hls&&window.Hls.isSupported())){v.src=throughProxy(url);play();return;}
+    const nativeHls=preferNative && v.canPlayType?.('application/vnd.apple.mpegurl');
+    if(nativeHls || !(window.Hls&&window.Hls.isSupported())){v.src=throughProxy(url);play();return;}
     const hls=new window.Hls({maxBufferLength:12,liveSyncDurationCount:3});
     state.liveHls=hls;
     let proxyRetried=false,proxyManifestParsed=false,proxyUnknownGraceUntil=0,proxyUnknownErrorTimer=null;
@@ -3292,6 +3360,7 @@
   }
 
   function destroyLive(){
+    clearTimeout(state.liveFrameTimer);
     state.liveProxyRetryCleanup?.();state.liveProxyRetryCleanup=null;
     state.liveGesture=null;
     state.liveUserPaused=false;

@@ -35,6 +35,7 @@
   }
 
   // 把清单灌进内置表和原生代发表；返回是否成功
+  let sourceRevision = 0;
   function applySources(list, notify) {
     const clean = (list || []).filter((s) => s && /^[a-z0-9._-]+$/i.test(s.id || '')
       && /^https:\/\//i.test(s.api || '') && s.on !== false);
@@ -50,6 +51,8 @@
     if (nb && nb.setSources) {
       try { nb.setSources(JSON.stringify(SITES)); } catch (e) { /* 老壳子没有这个方法 */ }
     }
+    sourceRevision++;
+    searchCache.clear();
     memCache.clear();
     // 真的变了才广播，让界面提示一句；同一份清单反复拉不打扰
     if (notify && before && after !== before) {
@@ -426,6 +429,7 @@
   async function resolve(media, opts) {
     const season = (opts && opts.season) || 1;
     const episode = (opts && opts.episode) || 1;
+    const revision = sourceRevision;
     const cacheKey = media.key + '|' + season + '|' + episode;
     const cached = memCache.get(cacheKey);
     if (cached && !opts?.fresh && now() - cached.at < TTL) return cached.value;
@@ -461,7 +465,7 @@
       .map((x) => x.r);
     if (!alive.length) return null;
     const value = { primary: alive[0], all: alive };
-    memCache.set(cacheKey, { at: now(), value });
+    if (revision === sourceRevision) memCache.set(cacheKey, { at: now(), value });
     return value;
   }
 
@@ -544,6 +548,7 @@
   async function searchSites(keyword, opts) {
     const kw = String(keyword || '').trim();
     if (kw.length < 2) return [];
+    const revision = sourceRevision;
     const ck = 'kw|' + kw.toLowerCase();
     const hit = searchCache.get(ck);
     if (hit && now() - hit.at < SEARCH_TTL) return hit.value;
@@ -586,7 +591,7 @@
     }).sort((a, b) => (b.score - a.score) || ((Number(b.year) || 0) - (Number(a.year) || 0)))
       .slice(0, limit);
 
-    searchCache.set(ck, { at: now(), value });
+    if (revision === sourceRevision) searchCache.set(ck, { at: now(), value });
     return value;
   }
 

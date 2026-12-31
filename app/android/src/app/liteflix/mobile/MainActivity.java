@@ -21,6 +21,7 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private android.app.Dialog officialDialog;
     private ConnectivityManager.NetworkCallback netCallback;
     private View fullScreenView;
     private boolean qa;
@@ -261,6 +262,78 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     android.util.Log.w("LiteFlixBridge", "immersive failed", e);
                 }
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void playOfficialCctv(String id) {
+            if (id == null || !id.matches("[1-4]")) return;
+            final String channel = "3".equals(id) ? "https://tv.cctv.com/live/cctv3/" : "https://tv.cctv.com/live/cctv" + id + "/m/";
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || officialDialog != null) return;
+                MainActivity activity = MainActivity.this;
+                android.app.Dialog dialog = new android.app.Dialog(activity,
+                        android.R.style.Theme_Material_NoActionBar_Fullscreen);
+                FrameLayout root = new FrameLayout(activity);
+                // 官网只在独立 WebView 加载，不注入应用桥。
+                WebView player = new WebView(activity);
+                // CCTV-3's mobile page navigates away from the selected channel.
+                // Use desktop layout for its public player, retaining the WebView engine version.
+                if ("3".equals(id)) {
+                    android.webkit.WebSettings settings = player.getSettings();
+                    settings.setUseWideViewPort(true);
+                    settings.setLoadWithOverviewMode(true);
+                    settings.setSupportZoom(true);
+                    settings.setBuiltInZoomControls(true);
+                    settings.setDisplayZoomControls(false);
+                    settings.setUserAgentString(settings.getUserAgentString()
+                            .replaceFirst("\\([^)]*\\)", "(X11; Linux aarch64)").replace(" Mobile ", " "));
+                }
+                player.getSettings().setAllowFileAccess(false);
+                player.getSettings().setAllowContentAccess(false);
+                player.getSettings().setJavaScriptEnabled(true);
+                player.getSettings().setDomStorageEnabled(true);
+                player.getSettings().setMediaPlaybackRequiresUserGesture(false);
+                player.setWebViewClient(new WebViewClient() {
+                    private boolean allowed(String url) {
+                        return channel.equals(url) || url.startsWith(channel + "?")
+                                || url.startsWith(channel + "#");
+                    }
+                    @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                        return req.isForMainFrame() && !allowed(req.getUrl().toString());
+                    }
+                    @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                        return !allowed(url);
+                    }
+                    @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                        return req.isForMainFrame() && !allowed(req.getUrl().toString())
+                                ? localError(403, "Forbidden") : null;
+                    }
+                });
+                root.addView(player);
+                android.widget.Button close = new android.widget.Button(activity);
+                close.setText("关闭");
+                close.setOnClickListener(v -> dialog.dismiss());
+                root.addView(close, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP | android.view.Gravity.END));
+                android.widget.Button direct = new android.widget.Button(activity);
+                direct.setText("换线");
+                direct.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    web.evaluateJavascript("window.dispatchEvent(new CustomEvent('liteflix-cctv-direct',{detail:'" + id + "'}))", null);
+                });
+                root.addView(direct, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP | android.view.Gravity.START));
+                dialog.setContentView(root);
+                dialog.setOnDismissListener(d -> {
+                    officialDialog = null;
+                    player.stopLoading();
+                    root.removeView(player);
+                    player.destroy();
+                });
+                officialDialog = dialog;
+                dialog.show();
+                player.loadUrl(channel);
             });
         }
 
@@ -953,11 +1026,12 @@ public class MainActivity extends Activity {
         // 窗口底色也给黑：转屏/全屏切换那一瞬间不会闪白
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
         getWindow().getDecorView().setSystemUiVisibility(0);
-        qa = getIntent().getBooleanExtra("liteflix_qa", false);
+        boolean debugBuild = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        qa = debugBuild && getIntent().getBooleanExtra("liteflix_qa", false);
         if (qa) try (InputStream in = getAssets().open("qa.mp4"); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
             byte[] chunk=new byte[32768]; int count; while((count=in.read(chunk))!=-1)out.write(chunk,0,count); qaClip=out.toByteArray();
         } catch (java.io.IOException e) { android.util.Log.e(LOG,"QA_FAILED missing clip"); qa=false; }
-        try { WebView.setWebContentsDebuggingEnabled(true); } catch (Throwable t) { /* 仅测试用 */ }
+        try { WebView.setWebContentsDebuggingEnabled(debugBuild); } catch (Throwable t) { /* 仅测试用 */ }
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         web.getSettings().setJavaScriptEnabled(true);
@@ -1107,7 +1181,13 @@ public class MainActivity extends Activity {
             if (!"true".equals(value)) runOnUiThread(() -> { if (web.canGoBack()) web.goBack(); else MainActivity.super.onBackPressed(); });
         });
     }
+    @Override protected void onStop() {
+        if (officialDialog != null) officialDialog.dismiss();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
+        if (officialDialog != null) officialDialog.dismiss();
         try {
             if (netCallback != null) {
                 ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);

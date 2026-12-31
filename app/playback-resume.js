@@ -87,11 +87,19 @@
     return {
       generation() { return storageGeneration; },
       get(identity) { const point = read().find(p => same(p.identity, identity)); return point?.at >= 1.5 ? point : null; },
+      getLocal(identity) {
+        const point = read().find(p => p.identity.site === identity.site && same(p.identity, identity));
+        return point?.at >= 1.5 ? point : null;
+      },
       put(point) {
         if (!valid(point)) return;
-        write([{...point, savedAt: now()}, ...read().filter(p => !same(p.identity, point.identity))].slice(0, 200));
+        write([{...point, savedAt: now()}, ...read().filter(p => p.identity.site !== point.identity.site || !same(p.identity, point.identity))].slice(0, 200));
       },
-      remove(identity) { write(read().filter(p => !same(p.identity, identity))); },
+      remove(identity, duration) {
+        write(read().filter(p => !same(p.identity, identity) ||
+          (p.identity.site !== identity.site && finiteVod(duration) &&
+           targetFor(p, duration, null).kind === 'mismatch')));
+      },
       clear() { storageGeneration++; try { storage.removeItem(STORAGE_KEY); } catch {} }
     };
   }
@@ -101,6 +109,12 @@
     const defer = options.setTimer || setTimeout;
     const cancel = options.clearTimer || clearTimeout;
     let original = compatible(incoming?.identity, identity) ? incoming : null;
+    // A different cut can reject the carried time. Keep the target site's own stop available.
+    const local = () => {
+      const p = options.localPoint?.();
+      return p?.identity?.site === identity.site && compatible(p.identity, identity) ? p : null;
+    };
+    if (!original && incoming?.identity?.scope === identity.scope) original = local();
     let phase = original ? 'pending' : 'ready';
     let attempted = null;
     let adjusted = false;
@@ -151,7 +165,14 @@
     function inspect() {
       if (!valid() || phase !== 'pending') return;
       if (video.duration === Infinity) { done('live'); return; }
-      const t = targetFor(original, video.duration, video.seekable);
+      let t = targetFor(original, video.duration, video.seekable);
+      if (t.kind === 'mismatch' && original.identity.site !== identity.site) {
+        const own = local();
+        if (own) {
+          original = own;
+          t = targetFor(original, video.duration, video.seekable);
+        }
+      }
       if (t.kind === 'mismatch') { done('duration'); return; }
       if (t.kind !== 'seek') return;
       if (Math.abs(video.currentTime - t.at) <= .4 && !video.seeking) { done('resumed'); return; }

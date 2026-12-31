@@ -52,25 +52,116 @@
   }
 
   function usable(url) {
-    return /^https?:\/\//i.test(String(url || ''));
+    if (typeof url !== 'string' || !/^https?:\/\/[^/?#@\s\\]+(?:[/?#]|$)/i.test(url) || /[\s\\\x00-\x1f]/.test(url)) return false;
+    try {
+      if (typeof URL === 'undefined') return true;
+      const parsed = new URL(url);
+      return !!parsed.hostname && !parsed.username && !parsed.password;
+    } catch (e) { return false; }
+  }
+
+  function routes(c) {
+    return [...new Set([c.url, ...(Array.isArray(c.urls) ? c.urls : [])].filter(usable))];
+  }
+
+  function expired(c) {
+    if (c.expiresAt == null) return false;
+    const t = Number(c.expiresAt);
+    return !Number.isFinite(t) || (t < 1e12 ? t * 1000 : t) <= Date.now();
+  }
+
+  function cctvId(ch) {
+    const id = /^https:\/\/tv\.cctv\.com\/live\/cctv([1-4])\/$/.exec(ch?.page || '')?.[1];
+    return id && ch.group === '央视' && ch.name.startsWith('CCTV-'+id+' ') ? id : '';
+  }
+
+  // Short lived, per-channel and per-CDN. Never retain query strings or signed URLs.
+  const sparseUntil = new Map();
+  function endpoint(url) {
+    const u=new URL(url);
+    return u.origin+u.pathname;
+  }
+  function validatedCctv(id,url) {
+    try {
+      const u=new URL(url);
+      const prefix=/^\/(ld[no]?cctvwbcd)\//.exec(u.pathname)?.[1];
+      if (!prefix || u.pathname!=='/'+prefix+'/cdrmldcctv'+id+'_1/index.m3u8' ||
+          u.protocol!=='https:' || u.username || u.password || u.port || u.hash ||
+          !['txy.liveplay.myqcloud.com','ks.v.kcdnvip.com','ali.v.myalicdn.com','cnc.v.wscdns.com','byte.volcfcdn.com','bd.a.bdydns.com'].some(s=>u.hostname===prefix+s)) return '';
+      return u.href;
+    } catch (_) { return ''; }
+  }
+  function noteSparse(channel,url) {
+    const id=cctvId(channel);
+    if (!id || !validatedCctv(id,url)) return;
+    sparseUntil.set(endpoint(url),Date.now()+60000);
+  }
+
+  async function resolveCctv(id) {
+    if (!/^[1-4]$/.test(id)) return '';
+    const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),5500);
+    try {
+      const response=await fetch('https://vdn.live.cntv.cn/api2/liveHtml5.do?channel=pw://cctv_p2p_hdcctv'+id+'&client=html5',
+        {signal:ctl.signal,cache:'no-store',credentials:'omit',redirect:'error'});
+      if (!response.ok) return '';
+      const text=await response.text();
+      if (text.length>65536) return '';
+      const data=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1));
+      if (data.ack!=='yes') return '';
+      const url=validatedCctv(id,data.hls_url.hls2);
+      if (!url || (sparseUntil.get(endpoint(url)) || 0)>Date.now()) return '';
+      return url;
+    } catch (_) { return ''; }
+    finally { clearTimeout(timer); }
+  }
+
+  async function resolveRoute(channel, failedUrl) {
+    const id=cctvId(channel);
+    if (id && !channel.url) return resolveCctv(id);
+    const current = clean([channel])[0];
+    if (!current || !current.url) return '';
+    const known = expired(current) ? [] : routes(current);
+    if (!failedUrl && known.length) return known[0];
+    const index = known.indexOf(failedUrl);
+    if (index >= 0 && index + 1 < known.length) return known[index + 1];
+
+    // Only a unique station may replace the selected entry. Never infer by list position.
+    const result = await refresh(true);
+    if (!result.ok) return expired(current) ? '' : known[0] || '';
+    const cache = readCache();
+    const matches = cache ? cache.channels.filter(c => (c.fullName || c.name) === (current.fullName || current.name) &&
+      c.group === current.group && (c.page || '') === (current.page || '')) : [];
+    if (matches.length === 1) {
+      const row = matches[0];
+      if (!row.url || expired(row)) return '';
+      const next = routes(row);
+      const failed = next.indexOf(failedUrl);
+      return next[(failed + 1) % next.length];
+    }
+    return expired(current) ? '' : known[0] || '';
   }
 
   function usablePage(url) {
-    return /^https:\/\//i.test(String(url || ''));
+    return usable(url) && /^https:\/\//i.test(String(url || ''));
   }
 
   function clean(list) {
     const seen = new Set();
     return (list || [])
-      .filter((c) => c && c.name && (usable(c.url) || usablePage(c.page)))
+      .filter((c) => c && c.name && (routes(c).length || usablePage(c.page)))
       .map((c) => {
         const out = { name: String(c.name).slice(0, 24), group: c.group || '其他' };
-        if (usable(c.url)) out.url = c.url;
+        const full = typeof c.fullName === 'string' && c.fullName.slice(0,24) === c.name ? c.fullName : String(c.name);
+        if (full.length > 24) out.fullName = full;
+        const direct = routes(c);
+        if (direct.length) out.url = direct[0];
+        if (direct.length > 1) out.urls = direct.slice(1);
+        if (c.expiresAt != null) out.expiresAt = Number(c.expiresAt) || 0;
         if (usablePage(c.page)) out.page = c.page;
         out.type = out.url ? 'hls' : 'page';
         return out;
       }).filter(c => {
-        const key = JSON.stringify([c.name,c.group,c.url||'',c.page||'']);
+        const key = JSON.stringify([c.fullName || c.name,c.group,c.url||'',c.page||'',c.urls,c.expiresAt]);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -79,7 +170,7 @@
 
   function list() {
     const c = readCache();
-    return c ? c.channels.map(ch => ({ ...ch })) : clean(BUILTIN);
+    return c ? c.channels.map(ch => ch.urls ? { ...ch, urls: ch.urls.slice() } : { ...ch }) : clean(BUILTIN);
   }
 
   function groups() {
@@ -93,16 +184,16 @@
     if (inFlight) return inFlight;
     const c = readCache();
     if (!force && c && Date.now() - Number(c.at || 0) < TTL) return Promise.resolve({ ok: true, cached: true, n: c.channels.length });
-    inFlight = fetchCatalog().finally(() => { inFlight = null; });
+    inFlight = fetchCatalog(force).finally(() => { inFlight = null; });
     return inFlight;
   }
 
-  async function fetchCatalog() {
+  async function fetchCatalog(force) {
     for (const url of REMOTE) {
       try {
         // 带小时级 cache-buster：raw / 加速节点会把「文件还不存在时」的 404 缓存很久，
         // 不带参数会一直拿到旧的 404（2026-12-13 实测）
-        const bust = 'v=' + Math.floor(Date.now() / 3600000);
+        const bust = 'v=' + (force ? Date.now() : Math.floor(Date.now() / 3600000));
         const full = url + (url.indexOf('?') >= 0 ? '&' : '?') + bust;
         const ctl = new AbortController();
         const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* */ } }, 8000);
@@ -127,5 +218,5 @@
     return { ok: false, n: list().length };
   }
 
-  global.LiteFlixLive = { list: list, groups: groups, refresh: refresh, BUILTIN: BUILTIN };
+  global.LiteFlixLive = { cctvId, noteSparse, resolveRoute, list: list, groups: groups, refresh: refresh, BUILTIN: BUILTIN };
 })(window);
