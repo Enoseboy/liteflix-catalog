@@ -1,0 +1,60 @@
+# OWNER INSTALL TEMPLATE ONLY: replace .github/workflows/probe-lists.yml after reviewing.
+# First create feat/authorized-source-state from the reviewed implementation commit.
+# This workflow fetches production input read-only and writes ONLY the separate state branch.
+name: Authorized source maintenance
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: liteflix-authorized-source-state
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/authorized-source-state
+          path: state
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate prerequisites
+        run: |
+          command -v ffmpeg
+          command -v ffprobe
+          python -B -m unittest discover -s production/tests -p 'test_authorized_pipeline.py'
+      - name: Discover, validate and stage
+        run: |
+          python production/scripts/authorized_pipeline.py \
+            --sources production/sources.json --live production/live.json \
+            --pool production/candidates.json --nurture production/nurture.json \
+            --policy production/config/authorized_upstreams.json --state state/source-state \
+            --source-ref "$(git -C production rev-parse HEAD)"
+          cat state/source-state/report.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Persist only candidate state (never main)
+        working-directory: state
+        run: |
+          set -eu
+          test "$(git branch --show-current)" = 'feat/authorized-source-state'
+          git config user.name liteflix-bot
+          git config user.email liteflix-bot@users.noreply.github.com
+          git add source-state/
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: authorized source evidence'
+            git push origin HEAD:refs/heads/feat/authorized-source-state
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: authorized-source-report
+          path: state/source-state/report.json

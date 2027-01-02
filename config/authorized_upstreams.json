@@ -1,0 +1,13 @@
+{
+  "description": "Owner-reviewed public distribution rights only. Empty approval list deliberately fails closed; no third-party sources are assumed licensed.",
+  "quotas": {"active": 40, "new": 25, "recovery": 15},
+  "feeds": [],
+  "approvals": [],
+  "channel_options": [
+    {"kind": "tvbox", "state": "review_required", "notes": "Individual provider-approved TVBox JSON only; no recursive discovery of unreviewed URLs."},
+    {"kind": "m3u", "state": "review_required", "notes": "Rights-holder-published and redistribution-approved playlist."},
+    {"kind": "json", "state": "review_required", "notes": "Official/open licensed CMS and live source manifests."},
+    {"kind": "emby_jellyfin", "state": "client_integration_required", "notes": "User-owned or explicitly authorized servers only; app changes needed; no credentials stored."},
+    {"kind": "cloud_drive", "state": "manual_rights_review", "notes": "User-owned or explicitly licensed media only; no public-share index harvesting."}
+  ]
+}

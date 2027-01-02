@@ -1,3 +1,9 @@
+## 2027-01-02 | 授权资源持续发现 v1（独立候选分支，未发版）
+
+- 新增 scripts/authorized_pipeline.py、config/authorized_upstreams.json、专项测试、owner 工作流模板与执行证据；保留现有 CLI 和客户端 JSON，不变更 app 或正式目录。
+- 原 Node 208/208、新 Python 专项 18/18；离线 dry-run、四文件 SHA256 校验、暂存回滚通过。授权批准为空，未做外网/真机验证。
+- 下一步 owner 审批资源及部署模板；详见 docs/AUTHORIZED_SOURCE_PIPELINE.md。
+
 ## 2026-12-30 | PR #32 离线片源验证修订 v1.2（跟进 #6）
 
 - `tools/source_verification_shadow.py` 在目录失败时仍核对样本 ID，缺少可核对的 ID 时保留未验证状态。清单超时优先于 HTTP 200，异常变体 URI 只判交付失败，拖动和恢复观察缺失与明确失败分开处理。
