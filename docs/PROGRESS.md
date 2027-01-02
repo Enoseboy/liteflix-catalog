@@ -1,3 +1,8 @@
+## 2027-01-02 | v2 候选审查与多档 HLS 抽测（未发版）
+
+- scripts/review_feeds.py + tvbox_repos.json 独立输出待审列表。6 个配置快照和 11 个种子去重 51 条，42 条新候选，未上线。
+- scripts/authorized_pipeline.py、tests/test_uhd.py 增加多档抽样、单档异常隔离及合成 2160p 解码测试。超过四档保持 pending。运行 python -m unittest discover -s tests 和 node --test tests/*.test.cjs。未测设备。
+
 ## 2027-01-02 | 授权资源持续发现 v1（独立候选分支，未发版）
 
 - 新增 scripts/authorized_pipeline.py、config/authorized_upstreams.json、专项测试、owner 工作流模板与执行证据；保留现有 CLI 和客户端 JSON，不变更 app 或正式目录。

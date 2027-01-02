@@ -230,12 +230,33 @@ def inspect_hls(url, hosts, get=fetch, decoder=decode_segments, depth=0):
     if any(l.startswith(("#EXT-X-KEY", "#EXT-X-SESSION-KEY", "#EXT-X-MAP", "#EXT-X-BYTERANGE", "#EXT-X-MEDIA:")) for l in lines):
         return {"state": "pending", "reason": "unsupported_manifest_feature"}
     if any(l.startswith("#EXT-X-STREAM-INF:") for l in lines):
-        variants = [lines[i+1] for i,l in enumerate(lines[:-1]) if l.startswith("#EXT-X-STREAM-INF:") and not lines[i+1].startswith("#")]
-        if not variants or len(variants) > 4:
-            return {"state": "pending", "reason": "variant_count"}
-        results = [inspect_hls(U.urljoin(final, v), hosts, get, decoder, depth+1) for v in variants]
-        return {"state": "passed" if all(r["state"] == "passed" for r in results) else "pending",
-                "reason": "variants", "variants": results, "decoded": [s for r in results for s in r.get("decoded", [])]}
+        variants = {}
+        for i,line in enumerate(lines):
+            if not line.startswith("#EXT-X-STREAM-INF:"):
+                continue
+            if i+1 >= len(lines) or lines[i+1].startswith("#"):
+                return {"state":"pending","reason":"invalid_variant"}
+            size = re.search(r"RESOLUTION=(\d{1,5})x(\d{1,5})",line)
+            pixels = int(size[1])*int(size[2]) if size else 0
+            variants[U.urljoin(final,lines[i+1])] = pixels
+        ranked = sorted(variants,key=variants.get,reverse=True)
+        selected = ranked
+        if len(ranked)>4:
+            selected = [ranked[0]]
+            for target in (1920*1080,1280*720,0):
+                selected.append(min((v for v in ranked if v not in selected),
+                                    key=lambda v:abs(variants[v]-target)))
+        results = []
+        for v in selected:
+            try:
+                results.append(inspect_hls(v,hosts,get,decoder,depth+1))
+            except (OSError, ValueError, KeyError):
+                results.append({"state":"pending","reason":"variant_unreachable"})
+        complete = len(selected)==len(ranked) and all(r["state"]=="passed" for r in results)
+        return {"state":"passed" if complete else "pending",
+                "reason":"variants" if len(selected)==len(ranked) else "partial_variants",
+                "variant_count":len(ranked),"variants":results,
+                "decoded":[s for r in results for s in r.get("decoded",[])]}
     segments = [l for l in lines if not l.startswith("#")]
     if len(segments) < 2:
         return {"state": "pending", "reason": "insufficient_segments"}

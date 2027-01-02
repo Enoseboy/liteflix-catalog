@@ -1,0 +1,52 @@
+{
+  "fixed_repos": [
+    {
+      "name": "cluntop/tvbox (box)",
+      "url": "https://raw.githubusercontent.com/cluntop/tvbox/main/box.json",
+      "type": "tvbox"
+    },
+    {
+      "name": "cluntop/tvbox (fun)",
+      "url": "https://raw.githubusercontent.com/cluntop/tvbox/main/fun.json",
+      "type": "tvbox"
+    },
+    {
+      "name": "xingheyewang/tvbox-config (single)",
+      "url": "https://raw.githubusercontent.com/xingheyewang/tvbox-config/main/output/single.json",
+      "type": "tvbox"
+    },
+    {
+      "name": "xingheyewang/tvbox-config (multi)",
+      "url": "https://raw.githubusercontent.com/xingheyewang/tvbox-config/main/output/multi.json",
+      "type": "tvbox"
+    },
+    {
+      "name": "liu673cn/box",
+      "url": "https://raw.githubusercontent.com/liu673cn/box/main/m.json",
+      "type": "tvbox"
+    },
+    {
+      "name": "gaotianliuyun/gao",
+      "url": "https://raw.githubusercontent.com/gaotianliuyun/gao/master/js.json",
+      "type": "tvbox"
+    }
+  ],
+  "seed_candidates": [
+    { "id": "hongniu", "name": "红牛资源", "api": "https://www.hongniuzy2.com/api.php/provide/vod/" },
+    { "id": "modu", "name": "魔都资源", "api": "https://www.mdzyapi.com/api.php/provide/vod/" },
+    { "id": "feifan", "name": "非凡资源", "api": "https://cj.ffzyapi.com/api.php/provide/vod/" },
+    { "id": "liangzi", "name": "量子资源", "api": "https://cj.lziapi.com/api.php/provide/vod/" },
+    { "id": "suoni", "name": "索尼资源", "api": "https://suoniapi.com/api.php/provide/vod/" },
+    { "id": "baofeng", "name": "暴风资源", "api": "https://bfzyapi.com/api.php/provide/vod/" },
+    { "id": "jinying", "name": "金鹰资源", "api": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/" },
+    { "id": "guangsu", "name": "光速资源", "api": "https://api.guangsuapi.com/api.php/provide/vod/" },
+    { "id": "baidu", "name": "百度资源", "api": "https://api.apibdzy.com/api.php/provide/vod/" },
+    { "id": "360zy", "name": "360资源", "api": "https://360zy.com/api.php/provide/vod/" },
+    { "id": "huya", "name": "虎牙资源", "api": "https://www.huyaapi.com/api.php/provide/vod/" }
+  ],
+  "blacklist_domains": [
+    "apiyutu.com",
+    "155api.com",
+    "slapibf.com"
+  ]
+}

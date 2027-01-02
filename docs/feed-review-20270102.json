@@ -1,0 +1,306 @@
+{
+  "feeds": [
+    {
+      "source": "https://raw.githubusercontent.com/cluntop/tvbox/main/box.json",
+      "accepted": 28,
+      "excluded": 1,
+      "sha256": "66cf45312c4ba7e3c835ea076f42f71ce0752f8967c948107be9205caece3714"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/cluntop/tvbox/main/fun.json",
+      "accepted": 18,
+      "excluded": 6,
+      "sha256": "b64ba7faa09587cdb0e4a0106dcdf534e279467aca8da004f9aff3dd6abd9c4f"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/xingheyewang/tvbox-config/main/output/single.json",
+      "accepted": 10,
+      "excluded": 12,
+      "sha256": "f703122c2d88f676002c428137f1dd50b5e1b57f4c0093817f1078f7ce749eef"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/xingheyewang/tvbox-config/main/output/multi.json",
+      "accepted": 0,
+      "excluded": 0,
+      "sha256": "142b35945333068398d5771129388dbf3a0b632c6a8a855570c7784907f6a4c0"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/liu673cn/box/main/m.json",
+      "accepted": 4,
+      "excluded": 8,
+      "sha256": "784d1e374385be38784ad9c65d3d2194df243323090babee0ae638258862a259"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/gaotianliuyun/gao/master/js.json",
+      "accepted": 0,
+      "excluded": 0,
+      "sha256": "3f30881d24582ed7e8061ecfd26ab5f32342ca4a65e5a22e30fd6abf48359c16"
+    },
+    {
+      "source": "seeds",
+      "accepted": 10,
+      "excluded": 1
+    }
+  ],
+  "unique": 51,
+  "known": 9,
+  "review_only": [
+    {
+      "api": "https://360zy.com",
+      "feed_indices": [
+        0,
+        6
+      ]
+    },
+    {
+      "api": "https://91md.me",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://api.ddapi.cc",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://api.heiapi.cc",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://api.huosuapi.cc",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://api.niuniuzy.me",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://api.sexnguon.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://api.wujinapi.me",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://api.wwzy.tv",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://api.yikanapi.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://api.zuidapi.com",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://apibfzy.com",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://apidanaizi.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://apilj.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://apittzy.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://bfzyapi.com",
+      "feed_indices": [
+        6
+      ]
+    },
+    {
+      "api": "https://caiji.moduapi.cc",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://caiji.qhzyapi.com",
+      "feed_indices": [
+        4
+      ]
+    },
+    {
+      "api": "https://cj.ffzyapi.com",
+      "feed_indices": [
+        6
+      ]
+    },
+    {
+      "api": "https://cj.lziapi.com",
+      "feed_indices": [
+        2,
+        6
+      ]
+    },
+    {
+      "api": "https://cj.rycjapi.com",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://cj.yayazy.net",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://ikunzyapi.com",
+      "feed_indices": [
+        0,
+        2
+      ]
+    },
+    {
+      "api": "https://jkunzyapi.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://json02.heimuer.xyz",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://jszyapicj.com",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://lbapi9.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://lzzyapi.com",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://m3u8.apiyhzy.com",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://mgzyz1.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://mtzy.me",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://naixxzy.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://pg.fenwe078.cf",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://shayuapi.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://subocj.com",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://video.adminqt.cn",
+      "feed_indices": [
+        2
+      ]
+    },
+    {
+      "api": "https://www.888dav.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://www.hongniuzy2.com",
+      "feed_indices": [
+        0,
+        2,
+        6
+      ]
+    },
+    {
+      "api": "https://www.jingpinx.com",
+      "feed_indices": [
+        1
+      ]
+    },
+    {
+      "api": "https://www.lovedan.net",
+      "feed_indices": [
+        0
+      ]
+    },
+    {
+      "api": "https://www.mdzyapi.com",
+      "feed_indices": [
+        6
+      ]
+    },
+    {
+      "api": "https://xzcjz.com",
+      "feed_indices": [
+        2
+      ]
+    }
+  ]
+}
