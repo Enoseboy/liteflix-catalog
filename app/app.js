@@ -1547,11 +1547,12 @@
     const inView=()=>state.vodRecovery===flow && state.m===m && state.season===ctx.season &&
       state.episode===ctx.episode && $('#player')?.classList.contains('open');
     let previous;
-    const flow=RECOVERY.create({mode:'vod',autoFallback:false,onlineDelay:120,events:window,onMetric:x=>playbackMetric('vod',x),
+    const flow=RECOVERY.create({mode:'vod',autoFallback:!manual&&first.site&&SET.get().vodAutoSwitch!==false?'direct':false,onlineDelay:120,events:window,onMetric:x=>playbackMetric('vod',x),
       onBlocked:({reason})=>{
         if(!inView())return;
         renderSrcChips();
-        const message=reason==='no-source'?'当前线路无匹配':
+        const message=reason==='incompatible'?'备用线路无法安全续播，已保留原进度':
+          reason==='no-source'?'当前线路无匹配':
           reason==='startup-timeout'?'当前线路加载偏慢':'当前线路播放失败';
         setPlayerWaiting('');
         setStatus('fail',message+'，可继续等、重试或手动换线','重试当前线路','reload');
@@ -1567,9 +1568,12 @@
         function finish(res,owner=request){
           if(!current(owner))return;
           flow.resumeLookup=null;
-          if(!res){flow.fail(token,'no-source');return;}
+          if(!res || (reason.endsWith('fallback') && (res.trial || qualityRank(res.label)<0 ||
+              (checkpoint?.identity && !RESUME.compatible(checkpoint.identity,RESUME.variant(m,ctx,res)))))){
+            flow.fail(token,'no-source');return;
+          }
           if(!state.directAll.some(x=>x.site.id===res.site.id))state.directAll.push(res);
-          mountDirect(m,res,ctx,checkpoint||(initial?point:null),flow,token);
+          mountDirect(m,res,ctx,checkpoint||(initial?point:null),flow,token,reason.endsWith('fallback'));
         }
         const initial=reason==='initial'||reason==='manual';
         if(reason==='online'&&line.site){
@@ -1583,7 +1587,8 @@
           flow.resumeLookup(request);
           return;
         }
-        if(!line.res){setPlayerWaiting('正在重试');setStatus('','正在重新解析可用线路…','重试','reload');}
+        if(reason.endsWith('fallback'))setPlayerWaiting('正在切换备用线路');
+        else if(!line.res){setPlayerWaiting('正在重试');setStatus('','正在重新解析可用线路…','重试','reload');}
         let res=initial?line.res:undefined;
         if(!res&&line.site){
           if(reason.endsWith('fallback'))res=state.directAll.find(x=>x.site.id===line.site);
@@ -1625,12 +1630,11 @@
     const cached=known.map(x=>({key:'direct:'+x.site.id,kind:'direct',site:x.site.id,res:x}));
     const unknown=MAC.SITES.filter(x=>x.id!==res.site.id&&!known.some(v=>v.site.id===x.id)&&!state.directTried[x.id])
       .map(x=>({key:'direct:'+x.id,kind:'direct',site:x.id}));
-    const web=LINES.order().filter(x=>LINES.urlFor(x,m,ctx)).map(x=>({key:'web:'+x.id,kind:'web',source:x}));
-    const split=cached.length?0:1;
-    recoverVod(m,ctx,[first,...cached.slice(0,1),...unknown.slice(0,split),...web,...cached.slice(1),...unknown.slice(split)],
-      first,{point,manual});
+    const alternatives=[...cached,...unknown].filter(x=>!state.failedSites.has(x.site)&&
+      (!x.res||(qualityRank(x.res.label)>=0&&x.res.url!==res.url)));
+    recoverVod(m,ctx,[first,...alternatives],first,{point,manual});
   }
-  function mountDirect(m, res, ctx, point, recovery, token) {
+  function mountDirect(m, res, ctx, point, recovery, token, automaticBackup=false) {
     if (!recovery) { beginDirectRecovery(m,res,ctx,point,false); return; }
     claimDirect();
     recovery.disarm(token); // valid slow video may preload beyond the discovery timeout
@@ -1681,6 +1685,13 @@
       onCheckpoint: checkpoint => { if (resumeGeneration === RESUME_STORE.generation()) RESUME_STORE.put(checkpoint); },
       onSettled: (reason) => {
         if (reason === 'duration' || reason === 'live' || reason === 'timeout') {
+          if(automaticBackup&&point?.at>=1.5){
+            state.resumeCarry=point;
+            state.directFailed=true;
+            v.pause();
+            recovery.fail(token,'incompatible');
+            return;
+          }
           toast('这条线路不能安全续播，从当前线路开头播放');
         }
         if (reason==='resumed'&&point&&Number.isFinite(v.currentTime)) playbackMetric('vod-resume',{offsetSeconds:v.currentTime-point.at});
@@ -1788,8 +1799,15 @@
         recovery.disarm(token);
       }
     });
+    let frozenAt=null, frozenSince=0;
     const playTimer = setInterval(()=>{
       if(!current()||v.ended||state.directFailed)return;
+      if(!started||!stallStart||v.paused||v.seeking||v.dataset.vodBufferHold==='1'||
+          v.currentTime!==frozenAt||v.readyState>=3||document.hidden||state.selecting||navigator.onLine===false){
+        frozenSince=Date.now();frozenAt=v.currentTime;
+      }else if(Date.now()-frozenSince>=12000&&recovery.canSwitch(token)){
+        failDirect('stall');return;
+      }
       if(!started){session.checkGap();nudge();}
       else if(v.dataset.vodBufferHold==='1'&&v.paused)refreshHeldBuffer();
       else if(stallStart&&!v.paused&&!v.seeking&&Date.now()-stallStart>=3000){
@@ -1798,7 +1816,8 @@
       }
     },500);
     let recovered = false;
-    const failed = () => {
+    const failed = () => { failDirect('fatal'); };
+    const failDirect = (cause) => {
       if (!current() || state.directFailed) return;
       // Save the last safe position for manual switches before the session stops accepting events.
       session.flush();
@@ -1810,10 +1829,10 @@
       disposeControls?.terminal?.();
       state.verifiedSite = null;
       state.failedSites.add(res.site.id);
-      recovery.fail(token,'fatal');
+      recovery.fail(token,cause==='stall'?'stall':'fatal');
     };
 
-    // Once played, HLS continues buffering the same source. Stalls never switch sources.
+    // Only sustained loss of progress can trigger a stall switch.
     const frameRequest=v.requestVideoFrameCallback?.(()=>{if(current())playbackMetric('vod-first-decoded-frame',{elapsedMs:Date.now()-bornAt});});
     let stalls = 0;
     let stallStart = 0;
@@ -2404,7 +2423,8 @@
       title = '播放与网络设置';
       body = `<div class="form">
         <div class="sec-t">播放</div>
-        <div class="switch"><div class="t">点播手动换线<span>卡顿只提示；直连先缓冲，网页线路由网页自行控制</span></div></div>
+        <div class="switch"><div class="t">点播自动换线<span>自动选线时，播放失败或卡住 12 秒后最多尝试两条直连备用线。手动选线保持锁定，下次选线生效。</span></div>
+          <div class="tog ${c.vodAutoSwitch !== false ? 'on' : ''}" data-act="tog" data-k="vodAutoSwitch"></div></div>
         <div class="switch"><div class="t">自动跳过广告<span>片源里夹带的 20 秒左右贴片，播到就跳过去</span></div>
           <div class="tog ${c.skipAds !== false ? 'on' : ''}" data-act="tog" data-k="skipAds"></div></div>
         <div class="switch"><div class="t">打开时探测线路<span>播放前先测一遍哪条通</span></div>
