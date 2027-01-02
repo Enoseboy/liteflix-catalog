@@ -1,3 +1,8 @@
+## 2027-01-02 | 点播直连恢复候选（未发版）
+
+- app/app.js、playback-recovery.js、sw.js 增加可关闭的自动直连切换，最多两条备用，保留手选，跨版本保护进度。测试见 tests/playback-health.test.cjs、vod-fatal-retry-ui.test.cjs。
+- node --test tests/*.test.cjs 212/212，含模拟 313.2 秒断流。无真机或 APK 验证。
+
 ## 2026-12-30 | PR #32 离线片源验证修订 v1.2（跟进 #6）
 
 - `tools/source_verification_shadow.py` 在目录失败时仍核对样本 ID，缺少可核对的 ID 时保留未验证状态。清单超时优先于 HTTP 200，异常变体 URI 只判交付失败，拖动和恢复观察缺失与明确失败分开处理。

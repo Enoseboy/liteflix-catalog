@@ -13,7 +13,7 @@ const noop = () => {};
 
 // Exercise the actual click handler, player and health module. DOM, CDNs, timers
 // and video events are local doubles; boot, gestures and subtitles are not run.
-function setup(storage = new Map()) {
+function setup(storage = new Map(), settings = {vodAutoSwitch:false}) {
   const nodes = new Map(), timers = new Map(), intervals = new Map();
   const node = id => {
     const listeners = {}, classes = new Set(id === 'player' ? ['open'] : []);
@@ -59,7 +59,7 @@ function setup(storage = new Map()) {
   const mac = { SITES: [direct('X').site, direct('Y').site], resolve: async () => null, resolveOn: async () => null };
   const sb = {
     Event: class { constructor(type) { this.type=type; } },
-    Hls, LiteFlixMac: mac, LiteFlixSettings: { get: () => ({ autoSkip: true }) },
+    Hls, LiteFlixMac: mac, LiteFlixSettings: { get: () => ({ autoSkip: true, ...settings }) },
     LiteFlixStore: { addHistory: noop }, LiteFlixLibrary: { byId: () => media },
     LiteFlixLines: { order: () => lines, urlFor: l => 'about:blank#' + l.id },
     localStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem:k=>storage.delete(k) },
@@ -90,7 +90,7 @@ function setup(storage = new Map()) {
     ...api, sb, mac, get: id => nodes.get(id), health: sb.LiteFlixHealth, elapse:ms=>{now+=ms;},
     run(ms) { for (const [fn, n] of [...timers]) if (n === ms) { timers.delete(fn); fn(); } for(const [fn,n] of intervals)if(n===ms)fn(); },
     click(dataset) { api.onClick({ target: { closest: () => ({ dataset }) } }); },
-    mount(id) { api.mountDirect(media, direct(id), { season: 1, episode: 1 }); return nodes.get('pVideo'); }
+    mount(id,source=direct(id)) { api.mountDirect(media, source, { season: 1, episode: 1 }); return nodes.get('pVideo'); }
   };
 }
 
@@ -671,4 +671,35 @@ for (const target of [0,3]) test(`paused rewind to ${target} then immediate clos
   const y=setup(disk),reopened=y.mount('X');
   Object.assign(reopened,{duration:90,seekable:{length:1,start:()=>0,end:()=>90}});
   reopened.emit('loadedmetadata');assert.equal(reopened.currentTime,target);
+});
+
+test('automatic direct playback resumes a compatible backup after a fatal fragment error at 313.2s',async()=>{
+  const x=setup(new Map(),{});
+  const [a,b]=x.state.directAll=['X','Y'].map(id=>({...direct(id),vodName:media.name,total:1,vodYear:String(media.year)}));
+  const v=x.mount('X',a);
+  Object.assign(v,{duration:2744,paused:false,readyState:3,videoWidth:1920,videoHeight:814,currentTime:313});
+  v.emit('playing');v.currentTime=313.2;v.emit('timeupdate');
+  x.state.hls.emit('error',{fatal:true,type:'network',response:{code:403}});
+  await new Promise(setImmediate);
+  assert.equal(x.state.direct.site.id,b.site.id);
+  const next=x.get('pVideo');
+  Object.assign(next,{duration:2744,seekable:{length:1,start:()=>0,end:()=>2744}});
+  next.emit('loadedmetadata');next.emit('progress');
+  assert.equal(next.currentTime,313.2);
+  v.emit('ended');assert.equal(x.get('pVideo'),next);
+});
+
+test('a different edit cannot silently restart a fallback at zero',async()=>{
+  const x=setup(new Map(),{});
+  const [a]=x.state.directAll=['X','Y'].map(id=>({...direct(id),vodName:media.name,total:1,vodYear:String(media.year)}));
+  const v=x.mount('X',a);
+  Object.assign(v,{duration:2744,paused:false,readyState:3,videoWidth:1920,videoHeight:814,currentTime:313});
+  v.emit('playing');v.currentTime=313.2;v.emit('timeupdate');
+  x.state.hls.emit('error',{fatal:true,type:'network'});
+  await new Promise(setImmediate);
+  const next=x.get('pVideo');
+  Object.assign(next,{duration:2624,seekable:{length:1,start:()=>0,end:()=>2624}});
+  next.emit('loadedmetadata');
+  assert.equal(next.paused,true);
+  assert.equal(x.state.resumeCarry.at,313.2);
 });

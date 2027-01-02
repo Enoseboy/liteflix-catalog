@@ -79,11 +79,15 @@
       const value={kind,delay,reason};wait=value;onWait(value);
       if(active&&wait===value)after(delay,fn);
     }
+    function canSwitch(token){
+      return current(token)&&!held&&!manual&&mode==='vod'&&autoFallback==='direct'&&
+        attempt.line.kind==='direct'&&switches<2&&choices.some(x=>x.kind==='direct'&&!tried.has(x.key));
+    }
     function fail(token,reason='fatal'){
       if(!current(token))return false;
       if(held){heldFailure={token,reason};return false;}
       const line=attempt.line;
-      if(mode==='vod'&&!autoFallback){
+      if(mode==='vod'&&(!autoFallback||(autoFallback==='direct'&&!canSwitch(token)))){
         if(wait?.kind==='blocked')return false;
         disarm(token);
         wait={kind:'blocked',reason};
@@ -98,7 +102,7 @@
         waiting('same-channel',same[retries++],reason,()=>begin(line,'same-channel-retry'));
         return true;
       }
-      const next=choices.find(x=>!tried.has(x.key));
+      const next=choices.find(x=>!tried.has(x.key)&&(autoFallback!=='direct'||x.kind==='direct'));
       if(next&&switches<(mode==='live'?3:2)){
         switches++;retries=0;
         const why=mode==='live'?'live-fallback':reason==='fatal'?'fatal-fallback':reason==='stall'?'stall-fallback':'startup-fallback';
@@ -109,7 +113,7 @@
     function progressed(token,checkpoint){
       if(!current(token)||attempt.line.kind==='web')return false;
       if(attempt.line.kind==='direct'&&checkpoint!=null)point=checkpoint;
-      if(held&&mode==='vod'&&!autoFallback){
+      if(held&&mode==='vod'&&autoFallback!==true){
         heldFailure=null;
         attempt.onlineWhileHeld=false;
       }
@@ -128,7 +132,7 @@
       if(!active)return;
       if(held){
         // Coalesce reconnects on this attempt only. Replacing or closing it discards the signal.
-        if(mode==='vod'&&!autoFallback&&attempt?.line.kind==='direct')attempt.onlineWhileHeld=true;
+        if(mode==='vod'&&autoFallback!==true&&attempt?.line.kind==='direct')attempt.onlineWhileHeld=true;
         return;
       }
       if(wait?.kind==='same-channel'&&liveCurrent)begin(liveCurrent,'online');
@@ -180,7 +184,7 @@
       active=false;wait=null;point=null;discard();
       if(listening)events.removeEventListener('online',online);listening=false;
     }
-    return {choose,current,arm,disarm,fail,progressed,clearProgress,loadedWeb,hold,release,close,
+    return {choose,current,canSwitch,arm,disarm,fail,progressed,clearProgress,loadedWeb,hold,release,close,
       retry:()=>active&&wait&&!held?(wait.kind==='blocked'&&attempt?begin(attempt.line,'manual-retry'):again('manual-retry')):undefined};
   }
   const api={create,bufferAhead,vodBufferGoal,vodBufferReady,vodHeldBuffer};
